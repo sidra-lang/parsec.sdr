@@ -17,7 +17,7 @@ pub data Span {
     Span { fileId: Int, start: Int, end: Int },
 }
 
-pub instance Eq Span {
+instance Eq Span {
     def (==)(a: Span, b: Span): Bool = a.fileId == b.fileId && a.start == b.start && a.end == b.end
 }
 
@@ -50,7 +50,7 @@ pub data ParseFail {
     ParseFail(Int),
 }
 
-pub instance Eq ParseFail {
+instance Eq ParseFail {
     def (==)(a: ParseFail, b: ParseFail): Bool = match (a, b) {
         (ParseFail(x), ParseFail(y)) -> x == y,
     }
@@ -73,7 +73,7 @@ pub data ParseError {
     },
 }
 
-pub instance Eq ParseError {
+instance Eq ParseError {
     def (==)(a: ParseError, b: ParseError): Bool =
         a.source == b.source
         && a.fileId == b.fileId
@@ -884,7 +884,7 @@ verified def tokCurOffsetNow(s: TokCursor t): Int = match cellGet(s.pushed) {
     },
 }
 
-pub instance Cursor (TokCursor t)(TokSnap t) {
+instance Cursor (TokCursor t)(TokSnap t) {
     def curSave(s: TokCursor t): TokSnap t = TokSnap {
         idx: cellGet(s.idx),
         lastEnd: cellGet(s.lastEnd),

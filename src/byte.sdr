@@ -32,7 +32,7 @@ pub data ByteCursor {
 /// Parser operating directly on a `ByteCursor`.
 pub type ByteParser a = Parser ByteCursor a
 
-pub instance Cursor ByteCursor (Int, Bool) {
+instance Cursor ByteCursor (Int, Bool) {
     def curSave(s: ByteCursor): (Int, Bool) = {
         let m = cellGet(s.ctx);
         (cellGet(s.pos), m.nl)
