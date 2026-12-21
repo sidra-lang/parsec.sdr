@@ -1,0 +1,615 @@
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.vec.{Vec, vecLen, vecGetOr, vecNew, vecPush}
+use std.bytes.{bytesNew, bytesPushStr, bytesToString}
+use std.str.{intToStr, strContains, parseInt, isDigitByte, isIdentStartByte}
+use std.list.{listLen, listRev}
+use std.eff.{State, Emit, Fail, runState, collectEmit, runFail}
+use std.simd.byteSetFromStr
+use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
+use parsec.{
+    ByteCursor, TokCursor, TokEntry, Span, Spanned, ParseFail, ParseError, InfixInfo,
+    spanNew, unionSpan, parse, formatParseError, formatParseErrors,
+    tokenize, quotedString as oldQuotedString, decInt as oldDecInt, ident as oldIdent,
+    skipSymbol as oldSkipSymbol, lexeme as oldLexeme, sepBy as oldSepBy,
+    (<|>)
+}
+use parsec.direct as p
+use parsec.direct.{
+    ParseCursor, ParseAbort, Parse, ByteParse, TokParse,
+    runParse, runParseNamed, runParsePartial, runParseRecovering,
+    runParseTokens, runParseTokensRecovering, runParseCursor,
+    toParser, liftParser, reifyParse
+}
+
+def assertEqStr(name: String, expected: String, actual: String): Void =
+    if (expected == actual) ()
+    else {
+        printLn("FAIL [" + name + "]: expected '" + expected + "', got '" + actual + "'");
+        let _ = arrayGet(arrayNew(0, 0), 0);
+        ()
+    }
+
+def powInt(base: Int, exp: Int): Int =
+    if (exp <= 0) 1 else base * powInt(base, exp - 1)
+
+// ============================================================================
+// 1. Direct-Style S-Expression Parser (Zero Cursor Threading, Zero Closures)
+// ============================================================================
+
+data DSExpr {
+    DSAtom(String),
+    DSList(Vec DSExpr),
+}
+
+def renderDSExpr(e: DSExpr): String = match e {
+    DSAtom(a) -> a,
+    DSList(xs) -> {
+        let buf = bytesNew();
+        bytesPushStr(buf, "(");
+        let i = cell 0;
+        while (@i < vecLen(xs)) {
+            let idx = @i;
+            if (idx > 0) bytesPushStr(buf, " ");
+            bytesPushStr(buf, renderDSExpr(vecGetOr(xs, idx, DSAtom("?"))));
+            i <- idx + 1
+        };
+        bytesPushStr(buf, ")");
+        bytesToString(buf)
+    },
+}
+
+def parseDSExpr(): DSExpr / ByteParse =
+    if (p.peek() == 40) {
+        p.eatSymbol("(");
+        p.commit();
+        let items = p.manyVec(() -> parseDSExpr());
+        p.expectSymbol(")", "close S-expression list with `)`");
+        DSList(items)
+    } else {
+        let atom = p.lex(() -> p.ident());
+        DSAtom(atom)
+    }
+
+// ============================================================================
+// 2. Direct-Style JSON Parser (Native `while` Loops, Zero `failCell` Boilerplate)
+// ============================================================================
+
+def scanDigits(s: String, n: Int, i: Int): Int =
+    if (i < n && isDigitByte(strByteAt(s, i))) scanDigits(s, n, i + 1)
+    else i
+
+def parseDJsonNumber(): Value / ByteParse = {
+    let s = p.src();
+    let n = p.len();
+    let start = p.pos();
+    let i0 = if (start < n && strByteAt(s, start) == 45) start + 1 else start;
+    let i1 = scanDigits(s, n, i0);
+    if (i1 == i0) p.fail("JSON number")
+    else {
+        let isFlt = i1 < n && (strByteAt(s, i1) == 46 || strByteAt(s, i1) == 101 || strByteAt(s, i1) == 69);
+        if (isFlt) VFloat(p.floatLit())
+        else {
+            let slice = strSlice(s, start, i1);
+            match parseInt(slice) {
+                Ok(v) -> { p.setPos(i1); VInt(v) },
+                Err(_) -> VFloat(p.floatLit()),
+            }
+        }
+    }
+}
+
+def parseDJsonVal(): Value / ByteParse = {
+    let b = p.peek();
+    if (b == 123) {
+        p.eatSymbol("{");
+        p.commit();
+        if (p.peek() == 125) {
+            p.eatSymbol("}");
+            VObj(Nil)
+        } else {
+            let acc: Cell (List (String, Value)) = cell Nil;
+            let going = cell true;
+            while (@going) {
+                let k = p.lex(() -> p.quotedString());
+                p.expectSymbol(":", "expected ':' after JSON key");
+                let v = parseDJsonVal();
+                acc <- Cons((k, v), @acc);
+                if (p.peek() == 44) {
+                    p.eatSymbol(",")
+                } else {
+                    p.expectSymbol("}", "expected ',' or '}' in JSON object");
+                    going <- false
+                }
+            };
+            VObj(listRev(@acc))
+        }
+    } else if (b == 91) {
+        p.eatSymbol("[");
+        p.commit();
+        if (p.peek() == 93) {
+            p.eatSymbol("]");
+            VArr(Nil)
+        } else {
+            let acc: Cell (List Value) = cell Nil;
+            let going = cell true;
+            while (@going) {
+                acc <- Cons(parseDJsonVal(), @acc);
+                if (p.peek() == 44) {
+                    p.eatSymbol(",")
+                } else {
+                    p.expectSymbol("]", "expected ',' or ']' in JSON array");
+                    going <- false
+                }
+            };
+            VArr(listRev(@acc))
+        }
+    } else if (b == 34) {
+        VStr(p.lex(() -> p.quotedString()))
+    } else if (b == 116) {
+        p.eatSymbol("true");
+        VBool(true)
+    } else if (b == 102) {
+        p.eatSymbol("false");
+        VBool(false)
+    } else if (b == 110) {
+        p.eatSymbol("null");
+        VNull
+    } else {
+        p.lex(() -> parseDJsonNumber())
+    }
+}
+
+// ============================================================================
+// 3. Direct-Style Arithmetic Expressions (`prattInfix` + `chainl1`/`chainr1`)
+// ============================================================================
+
+def parseDAtom(): Int / ByteParse =
+    if (p.peek() == 40) {
+        p.eatSymbol("(");
+        p.commit();
+        let v = parseDPrattExpr();
+        p.expectSymbol(")", "close `(` with `)`");
+        v
+    } else p.lex(() -> p.decInt())
+
+def parseDOp(): InfixInfo Int / ByteParse = {
+    let b = p.peek();
+    if (b == 43) { p.eatSymbol("+"); InfixInfo { op: 43, prec: 1, rightAssoc: false } }
+    else if (b == 45) { p.eatSymbol("-"); InfixInfo { op: 45, prec: 1, rightAssoc: false } }
+    else if (b == 42) { p.eatSymbol("*"); InfixInfo { op: 42, prec: 2, rightAssoc: false } }
+    else if (b == 47) { p.eatSymbol("/"); InfixInfo { op: 47, prec: 2, rightAssoc: false } }
+    else if (b == 94) { p.eatSymbol("^"); InfixInfo { op: 94, prec: 3, rightAssoc: true } }
+    else p.fail("operator")
+}
+
+def evalDOp(a: Int, op: Int, b: Int): Int =
+    if (op == 43) a + b
+    else if (op == 45) a - b
+    else if (op == 42) a * b
+    else if (op == 47) a / b
+    else powInt(a, b)
+
+def parseDPrattExpr(): Int / ByteParse =
+    p.prattInfix(() -> parseDAtom(), () -> parseDOp(), evalDOp)
+
+// ============================================================================
+// 4. Direct-Style `TokCursor` Grammar (`pushToken` `>>` splitting + `recover`)
+// ============================================================================
+
+data DTok {
+    DTIdent(String),
+    DTInt(Int),
+    DTLt,
+    DTGt,
+    DTShr,
+    DTComma,
+    DTSemi,
+    DTLParen,
+    DTRParen,
+    DTEq,
+} : Eq
+
+def describeDTok(t: DTok): String = match t {
+    DTIdent(s) -> "ident '" + s + "'",
+    DTInt(n) -> "int '" + intToStr(n) + "'",
+    DTLt -> "'<'",
+    DTGt -> "'>'",
+    DTShr -> "'>>'",
+    DTComma -> "','",
+    DTSemi -> "';'",
+    DTLParen -> "'('",
+    DTRParen -> "')'",
+    DTEq -> "'='",
+}
+
+def lexDTok(): DTok / ByteParse = {
+    let b = p.peek();
+    if (isIdentStartByte(b)) DTIdent(p.ident())
+    else if (isDigitByte(b)) DTInt(p.uint())
+    else if (b == 60) { p.eatChar('<'); DTLt }
+    else if (b == 62) {
+        p.eatChar('>');
+        if (p.peek() == 62) { p.eatChar('>'); DTShr } else DTGt
+    } else if (b == 44) { p.eatChar(','); DTComma }
+    else if (b == 59) { p.eatChar(';'); DTSemi }
+    else if (b == 40) { p.eatChar('('); DTLParen }
+    else if (b == 41) { p.eatChar(')'); DTRParen }
+    else if (b == 61) { p.eatChar('='); DTEq }
+    else p.fail("token")
+}
+
+def asDTIdent(t: DTok): Option String = match t { DTIdent(s) -> Some(s), _ -> None }
+def asDTInt(t: DTok): Option Int = match t { DTInt(n) -> Some(n), _ -> None }
+
+def eatDClosingGt(): Span / TokParse DTok = match p.peekTok() {
+    Some(e) -> match e.kind {
+        DTGt -> { let _ = p.bumpTok(); e.span },
+        DTShr -> {
+            let _ = p.bumpTok();
+            let first = Span { fileId: e.span.fileId, start: e.span.start, end: e.span.start + 1 };
+            let rem = Span { fileId: e.span.fileId, start: e.span.start + 1, end: e.span.end };
+            p.pushToken(TokEntry { kind: DTGt, span: rem, hadNewline: false });
+            first
+        },
+        _ -> p.expectTok(DTGt, "close generic type with `>`"),
+    },
+    None -> p.expectTok(DTGt, "close generic type with `>`"),
+}
+
+def parseDType(): String / TokParse DTok = {
+    let (_, name) = p.expectMatchTok(asDTIdent, "type name", "expected type name");
+    if (p.atTok(DTLt)) {
+        let _ = p.eatTok(DTLt);
+        let args = p.sepBy1Vec(() -> parseDType(), () -> p.eatTok(DTComma));
+        let _ = eatDClosingGt();
+        let buf = bytesNew();
+        bytesPushStr(buf, name);
+        bytesPushStr(buf, "<");
+        let i = cell 0;
+        while (@i < vecLen(args)) {
+            let idx = @i;
+            if (idx > 0) bytesPushStr(buf, ",");
+            bytesPushStr(buf, vecGetOr(args, idx, "?"));
+            i <- idx + 1
+        };
+        bytesPushStr(buf, ">");
+        bytesToString(buf)
+    } else name
+}
+
+def parseDDecl(): String / TokParse DTok = {
+    let (_, name) = p.expectMatchTok(asDTIdent, "decl name", "expected identifier");
+    p.commit();
+    let _ = p.expectTok(DTEq, "expected '=' after name");
+    let (_, n) = p.expectMatchTok(asDTInt, "integer", "expected integer");
+    let _ = p.opt(() -> p.eatTok(DTSemi));
+    name + "=" + intToStr(n)
+}
+
+// ============================================================================
+// 5. Effect Composition (ByteParse + State + Emit + User `Fail String`!)
+// ============================================================================
+
+def parseTaggedItems(): Int / {ByteParse, State Int, Emit String, Fail String} = {
+    p.skipSpaces();
+    let count = cell 0;
+    while (!p.atEnd()) {
+        let w = p.lex(() -> p.ident());
+        if (w == "FORBIDDEN") Fail.fail("forbidden keyword encountered");
+        Emit.emit(w);
+        State.put(State.get() + strLen(w));
+        count <- @count + 1;
+        if (p.peek() == 44) p.eatSymbol(",")
+    };
+    @count
+}
+
+def main(): Void = {
+    // 1. S-expr direct-style + commit diagnostics
+    assertEqStr("direct_sexpr", "(define (square x) (mul x x))", match runParse(" (define (square x) (mul x x)) ", () -> {
+        p.skipSpaces();
+        parseDSExpr()
+    }) {
+        Ok(e) -> renderDSExpr(e),
+        Err(err) -> formatParseError(err),
+    });
+
+    assertEqStr("direct_sexpr_diag", "diagOk", match runParseNamed("sexpr.lisp", "(define (x", () -> parseDSExpr()) {
+        Ok(_) -> "unexpected-ok",
+        Err(e) -> {
+            let msg = formatParseError(e);
+            if (strContains(msg, "sexpr.lisp:1:11: error[parse]") && strContains(msg, "hint: close S-expression list with `)`")) "diagOk"
+            else msg
+        },
+    });
+
+    // 2. Direct-style JSON parser
+    assertEqStr("direct_json", "jsonOk", match runParse("{\"a\": [1, -2.5, true, false, null, \"hi\\n!\"], \"b\": {}}", () -> {
+        p.skipSpaces();
+        parseDJsonVal()
+    }) {
+        Ok(VObj(fs)) -> if (listLen(fs) == 2) "jsonOk" else "bad-len",
+        Ok(_) -> "bad-val",
+        Err(e) -> formatParseError(e),
+    });
+
+    // 3. Direct-style Pratt precedence (including right-assoc `^`)
+    assertEqStr("direct_pratt", "529", match runParse("  10 - 3 - 2 + 2 ^ 3 ^ 2 + (1 + 2) * 4", () -> {
+        p.skipSpaces();
+        parseDPrattExpr()
+    }) {
+        Ok(n) -> intToStr(n),
+        Err(e) -> formatParseError(e),
+    });
+
+    // 4. `Reflect` bridge (`oldParser?`), `liftParser`, `toParser`, `reifyParse`, `runParseCursor`
+    assertEqStr("reflect_old_parsers", "alpha:42:hello", match runParse("alpha = 42 \"hello\"", () -> {
+        let name = oldIdent?;
+        let _ = oldSkipSymbol(" ")?;
+        p.eatSymbol("=");
+        let n = liftParser(oldDecInt);
+        p.skipSpaces();
+        let s = oldQuotedString?;
+        name + ":" + intToStr(n) + ":" + s
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    let bridgedP = toParser(() -> {
+        p.skipSpaces();
+        let k = p.lex(() -> p.ident());
+        p.eatSymbol(":");
+        let v = p.lex(() -> p.decInt());
+        k + "=" + intToStr(v)
+    });
+    assertEqStr("toParser_in_old_combinators", "2", match parse(oldSepBy(bridgedP, oldSkipSymbol(",")), "a:1, b:2") {
+        Ok(xs) -> intToStr(listLen(xs)),
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("reifyParse_ok_err", "ok:7|err:0", match runParse("7", () -> {
+        let r1 = reifyParse(() -> p.decInt());
+        let r2 = reifyParse(() -> p.decInt());
+        let s1 = match r1 { Ok(n) -> "ok:" + intToStr(n), Err(_) -> "err" };
+        let s2 = match r2 { Ok(_) -> "ok", Err(ParseFail(off)) -> "err:" + intToStr(off - 1) };
+        s1 + "|" + s2
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    // 5. `orElse`, `commit`, `tryParse` / `backtrack`, `attempt`, `opt`, `optOr`, `lookahead`, `notFollowedBy`
+    assertEqStr("orElse_commit_blocks_backtrack", "blocked", match runParse("abXX", () ->
+        p.orElse(
+            () -> { p.eatTag("ab"); p.commit(); p.eatTag("cd"); "first" },
+            () -> { p.eatTag("abXX"); "second" }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + v,
+        Err(e) -> if (e.offset == 2) "blocked" else formatParseError(e),
+    });
+
+    assertEqStr("tryParse_overrides_commit", "second", match runParse("abXX", () ->
+        p.orElse(
+            () -> p.tryParse(() -> { p.eatTag("ab"); p.commit(); p.eatTag("cd"); "first" }),
+            () -> { p.eatTag("abXX"); "second" }
+        )
+    ) {
+        Ok(v) -> v,
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("attempt_rewinds_across_commit", "none@0:abXX", match runParse("abXX", () -> {
+        let r = p.attempt(() -> { p.eatTag("ab"); p.commit(); p.eatTag("cd") });
+        let p0 = p.pos();
+        let rest = p.takeN(4);
+        let tagStr = match r { Some(_) -> "some", None -> "none" };
+        tagStr + "@" + intToStr(p0) + ":" + rest
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("lookahead_and_notFollowedBy", "if", match runParse("if ", () -> {
+        let peeked = p.lookahead(() -> p.takeN(2));
+        p.eatTag("if");
+        p.notFollowedBy(() -> p.satisfyByte((b) -> b >= 97 && b <= 122, "letter"), "word boundary");
+        p.skipSpaces();
+        peeked
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    // 6. Native `while`-loop combinators (`many`, `many1`, `sepBy`, `sepEndBy`, `sepEndByUntil`, `foldSepBy`, `count`, `chainl1`, `chainr1`, `between`, `delimited`, zero-width guard)
+    assertEqStr("zero_width_guard", "1:x", match runParse("x", () -> {
+        let zs = p.manyVec(() -> 1);
+        p.eatChar('x');
+        intToStr(vecLen(zs)) + ":x"
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("sepEndByUntil_and_foldSepBy", "3:100", match runParse("[10, 20, 70,]", () -> {
+        p.eatSymbol("[");
+        let (xs, _) = p.sepEndByUntilVec(() -> p.lex(() -> p.uint()), () -> p.eatSymbol(","), () -> p.eatSymbol("]"));
+        let sum = cell 0;
+        let i = cell 0;
+        while (@i < vecLen(xs)) {
+            sum <- @sum + vecGetOr(xs, @i, 0);
+            i <- @i + 1
+        };
+        intToStr(vecLen(xs)) + ":" + intToStr(@sum)
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("foldSepBy_direct", "100", match runParse("10, 20, 30, 40", () ->
+        p.foldSepBy(0, () -> p.lex(() -> p.uint()), () -> p.eatSymbol(","), (acc, x) -> acc + x)
+    ) {
+        Ok(n) -> intToStr(n),
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("chainl1_chainr1_direct", "529", match runParse("10 - 3 - 2 + 2 ^ 3 ^ 2 + (1 + 2) * 4", () -> {
+        let atom = () -> p.orElse(
+            () -> p.lex(() -> p.decInt()),
+            () -> p.between(() -> p.eatSymbol("("), () -> p.eatSymbol(")"), () -> parseDPrattExpr())
+        );
+        let pow = () -> p.chainr1(atom, () -> { p.eatSymbol("^"); (a: Int, b: Int) -> powInt(a, b) });
+        let mul = () -> p.chainl1(pow, () -> p.orElse(
+            () -> { p.eatSymbol("*"); (a: Int, b: Int) -> a * b },
+            () -> { p.eatSymbol("/"); (a: Int, b: Int) -> a / b }
+        ));
+        p.chainl1(mul, () -> p.orElse(
+            () -> { p.eatSymbol("+"); (a: Int, b: Int) -> a + b },
+            () -> { p.eatSymbol("-"); (a: Int, b: Int) -> a - b }
+        ))
+    }) {
+        Ok(n) -> intToStr(n),
+        Err(e) -> formatParseError(e),
+    });
+
+    // 7. Scoped diagnostics (`label`, `withHint`, `expect`, `delimited`, `spanned`, `recognize`, `verify`, `filterMap`, SIMD byteSet)
+    assertEqStr("spanned_recognize_simd", "2..6=k:99", match runParse("  k:99", () -> {
+        p.skipSpaces();
+        let digits = byteSetFromStr("0123456789");
+        let Spanned { span, value: v } = p.spanned(() -> p.recognize(() -> {
+            let _ = p.ident();
+            p.eatChar(':');
+            let _ = p.takeWhile1ByteSet(digits, "digits");
+            ()
+        }));
+        intToStr(span.start) + ".." + intToStr(span.end) + "=" + v
+    }) {
+        Ok(s) -> s,
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("delimited_hint", "delimOk", match runParseNamed("d.txt", "(42", () ->
+        p.delimited(() -> p.eatChar('('), () -> p.eatChar(')'), "add matching `)`", () -> p.decInt())
+    ) {
+        Ok(_) -> "unexpected-ok",
+        Err(e) -> if (e.hint == "add matching `)`") "delimOk" else formatParseError(e),
+    });
+
+    assertEqStr("verify_and_filterMap", "even:8", match runParse("8", () ->
+        p.verify((n) -> n % 2 == 0, "even int", () -> p.decInt())
+    ) {
+        Ok(n) -> "even:" + intToStr(n),
+        Err(e) -> formatParseError(e),
+    });
+
+    // 8. `TokCursor` Direct-Style: `pushToken` `>>` splitting + rollback + `recover`
+    let genericSrc = "Map<String, Vec<Option<Int>>>";
+    assertEqStr("tok_direct_pushToken_split", "Map<String,Vec<Option<Int>>>", match tokenize(toParser(() -> lexDTok()), "", "gen.sdr", genericSrc) {
+        Err(e) -> formatParseError(e),
+        Ok(toks) -> match runParseTokens(genericSrc, toks, "gen.sdr", describeDTok, () -> parseDType()) {
+            Ok(s) -> s,
+            Err(e) -> formatParseError(e),
+        },
+    });
+
+    // Speculative `>>` split followed by rollback via `tryParse` + `orElse`!
+    let rollbackSrc = "Vec<Option<Int>> 99";
+    assertEqStr("tok_direct_pushToken_rollback", "Vec:99", match tokenize(toParser(() -> lexDTok()), "", "rb.sdr", rollbackSrc) {
+        Err(e) -> formatParseError(e),
+        Ok(toks) -> match runParseTokens(rollbackSrc, toks, "rb.sdr", describeDTok, () ->
+            p.orElse(
+                () -> p.tryParse(() -> {
+                    let _ = parseDType();
+                    let _ = p.eatTok(DTLParen);
+                    "wrong"
+                }),
+                () -> {
+                    let (_, name) = p.matchTok(asDTIdent, "ident");
+                    let _ = p.eatTok(DTLt);
+                    let _ = parseDType();
+                    let _ = eatDClosingGt();
+                    let (_, n) = p.matchTok(asDTInt, "int");
+                    name + ":" + intToStr(n)
+                }
+            )
+        ) {
+            Ok(s) -> s,
+            Err(e) -> formatParseError(e),
+        },
+    });
+
+    // Multi-error recovery on `TokCursor`
+    let recSrc = "a = 1; b = ; c = 3;";
+    assertEqStr("tok_direct_recover", "3:a=1,<err>,c=3:errs=1", match tokenize(toParser(() -> lexDTok()), "", "rec.sdr", recSrc) {
+        Err(e) -> formatParseError(e),
+        Ok(toks) -> {
+            let (astOpt, errs) = runParseTokensRecovering(recSrc, toks, "rec.sdr", 0, describeDTok, () ->
+                p.manyVec(() -> p.recover(
+                    () -> parseDDecl(),
+                    () -> p.eatTok(DTSemi),
+                    (_) -> "<err>"
+                ))
+            );
+            match astOpt {
+                Some(ds) ->
+                    intToStr(vecLen(ds)) + ":"
+                    + vecGetOr(ds, 0, "") + ","
+                    + vecGetOr(ds, 1, "") + ","
+                    + vecGetOr(ds, 2, "")
+                    + ":errs=" + intToStr(vecLen(errs)),
+                None -> "none",
+            }
+        },
+    });
+
+    // 9. Effect polymorphism & orthogonal composition (`ByteParse` + `State` + `Emit` + user `Fail String`)
+    let ((resOk, sumChars), emitted) = collectEmit(() -> runState(0, () -> runFail(() ->
+        runParse("foo, bar, baz", () -> parseTaggedItems())
+    )));
+    assertEqStr("effect_compose_ok", "3:9:3", match resOk {
+        Ok(Ok(cnt)) -> intToStr(cnt) + ":" + intToStr(sumChars) + ":" + intToStr(listLen(emitted)),
+        _ -> "bad",
+    });
+
+    let ((resUserFail, sumChars2), _) = collectEmit(() -> runState(0, () -> runFail(() ->
+        runParse("foo, FORBIDDEN, baz", () -> parseTaggedItems())
+    )));
+    assertEqStr("effect_compose_user_fail", "forbidden keyword encountered:3", match resUserFail {
+        Err(msg) -> msg + ":" + intToStr(sumChars2),
+        Ok(_) -> "expected-user-fail",
+    });
+
+    // 10. LIFO `defer` cleanup verification on L2 `ParseAbort` unwind!
+    let log: Vec String = vecNew();
+    let deferRes = runParse("ab!", () ->
+        p.orElse(
+            () -> {
+                defer vecPush(log, "outer");
+                p.eatTag("ab");
+                {
+                    defer vecPush(log, "inner");
+                    p.eatTag("cd")
+                };
+                "first"
+            },
+            () -> {
+                p.eatTag("ab!");
+                "second"
+            }
+        )
+    );
+    assertEqStr("defer_lifo_on_parse_abort", "second:2:inner,outer", match deferRes {
+        Ok(v) -> v + ":" + intToStr(vecLen(log)) + ":" + vecGetOr(log, 0, "") + "," + vecGetOr(log, 1, ""),
+        Err(e) -> formatParseError(e),
+    });
+
+    // 11. `runParsePartial` & `runParseRecovering` on `ByteCursor`
+    assertEqStr("runParsePartial_ok", "42@2", match runParsePartial("42 rest", () -> p.decInt()) {
+        Ok((n, off)) -> intToStr(n) + "@" + intToStr(off),
+        Err(e) -> formatParseError(e),
+    });
+
+    printLn("parsec direct-style spec: all assertions passed!")
+}

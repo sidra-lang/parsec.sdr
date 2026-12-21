@@ -1,10 +1,14 @@
-# parsec.sdr (`v0.3.1`)
+# parsec.sdr
 
-Zero-dependency, Sidra-native, compiler-grade parser combinators for `native`, `wasm32`, `js`, and `ios`.
+Zero-dependency, Sidra-native, compiler-grade parser combinators & Direct-Style algebraic-effect parsers (`native`, `wasm-gc`, `js`, `ios`).
 
 ## Highlights
 
-- **Sidra-native direct-style `?` unified with combinators**:
+- **Direct-Style algebraic-effect parsing (`parsec.direct` — L1 Cursor + L2 Abort, zero L3, zero closure allocation)**:
+  - Orthogonal effect split: pure **Layer 1** `effect ParseCursor s` (tail-resumptive cursor evidence, installed once at `runParse*`) + dedicated **Layer 2** `effect ParseAbort` (abortive failure with LIFO `defer` unwinding, zero collision with user `std.eff.Fail e`), aliased as `Parse s`, `ByteParse`, and `TokParse t`.
+  - Write grammars as plain `def` functions using native `while` loops, ordinary `let` statements, and zero-closure direct combinators (`orElse`, `tryParse`, `attempt`, `opt`, `manyVec`, `sepByVec`, `between`, `delimited`, `pratt*`, `recover`).
+  - Bidirectional compatibility bridge: `instance Reflect (Parser s a) a {ParseCursor s, ParseAbort}` lets any existing `Parser s a` / `ByteParser a` / `TokParser t a` run with `?` inside Direct-Style code (`quotedString?`, `floatLit?`, `ident?`), alongside `liftParser`, `liftResult`, `toParser`, `reifyParse`, and `runParseCursor`.
+- **Classic transparent `Parser s a` combinators (100% backwards-compatible)**:
   - `pub type Parser s a = s -> Result a ParseFail` — a transparent function alias over register-unboxed `Result a ParseFail` (`{ i32, a, i32 }`, zero heap allocations on both `Ok` and `Err`).
   - Write grammar rules as plain Sidra `def` functions using native `?` and ordinary mutual recursion — zero Haskell-style currying operators (`<$>`/`<*>`/`*>`/`<*`/`>>=`) or `MkParser` wrappers — while composing seamlessly with `<|>`, `sepByVec`, `sepEndByVec`, `between`, `delimited`, `opt`, `manyVec`, `pratt`, and `recover`.
 - **Dual-cursor `Cursor s snap | s -> snap` (`ByteCursor` + `TokCursor t`)**:
@@ -28,55 +32,49 @@ Add `parsec` to your `sidra.toml`:
 parsec = { git = "github.com/sidra-lang/parsec.sdr", version = "0.3.1" }
 ```
 
-## Quick Example (Direct-Style `?` + `pratt` + `recover`)
+## Quick Example (Direct-Style `effect ParseCursor` L1 + `ParseAbort` L2)
 
 ```sidra
-use std.option.{Option, Some, None}
-use std.result.{Result, Ok, Err}
-use parsec.{
-    ByteCursor, ParseFail, InfixInfo,
-    parse, bytePeek, byteFail, eatSymbol, expectSymbol, lex, commit,
-    sepEndByVec, prattInfix, ident, decInt
+use parsec.{InfixInfo, ByteParse, runParse, quotedString}
+use parsec.direct as p
+
+def parseAtom(): Int / ByteParse =
+    if (p.peek() == 40) {
+        p.eatSymbol("(");
+        p.commit();
+        let v = parseExpr();
+        p.expectSymbol(")", "close `(` with `)`");
+        v
+    } else p.lex(() -> p.decInt())
+
+def parseOp(): InfixInfo Int / ByteParse = {
+    let b = p.peek();
+    if (b == 43) { p.eatSymbol("+"); InfixInfo { op: 43, prec: 1, rightAssoc: false } }
+    else if (b == 42) { p.eatSymbol("*"); InfixInfo { op: 42, prec: 2, rightAssoc: false } }
+    else p.fail("operator")
 }
 
-def parseAtom(s: ByteCursor): Result Int ParseFail =
-    if (bytePeek(s) == 40) {
-        eatSymbol(s, "(")?;
-        let v = parseExpr(s)?;
-        expectSymbol(s, ")", "close `(` with `)`")?;
-        Ok(v)
-    } else lex(s, decInt)
+def parseExpr(): Int / ByteParse =
+    p.prattInfix(() -> parseAtom(), () -> parseOp(), (a, op, b) -> if (op == 43) a + b else a * b)
 
-def parseOp(s: ByteCursor): Result (InfixInfo Int) ParseFail = {
-    let b = bytePeek(s);
-    if (b == 43) { eatSymbol(s, "+")?; Ok(InfixInfo { op: 43, prec: 1, rightAssoc: false }) }
-    else if (b == 42) { eatSymbol(s, "*")?; Ok(InfixInfo { op: 42, prec: 2, rightAssoc: false }) }
-    else byteFail(s, "operator")
-}
-
-def parseExpr(s: ByteCursor): Result Int ParseFail =
-    prattInfix(parseAtom, parseOp, (a, op, b) -> if (op == 43) a + b else a * b)(s)
-
-def parseLet(s: ByteCursor): Result (String, Int) ParseFail = {
-    eatSymbol(s, "let")?;
-    commit(s);
-    let name = lex(s, ident)?;
-    expectSymbol(s, "=", "write `let name = <expr>`")?;
-    let val = parseExpr(s)?;
-    Ok((name, val))
+// Legacy `ByteParser` combinators lift seamlessly via `Reflect` (`?`):
+def parseNamedValue(): (String, Int) / ByteParse = {
+    let name = quotedString?;
+    p.skipSpaces();
+    p.expectSymbol("=", "write `\"name\" = <expr>`");
+    (name, parseExpr())
 }
 ```
 
 ## Benchmarks (`sidra bench`, Apple Silicon)
 
-| Benchmark | `std.json` (hand-written) | `parsec v0.3` |
-| --- | ---: | ---: |
-| 1,000-string JSON array (`sepByVec(quotedString, ...)`) | 126.4 µs | **21.7 µs (5.8× faster)** |
-| 1,000-string JSON array (`sepByVec(quotedStringSpan, ...)`) | 126.4 µs | **13.2 µs (9.6× faster)** |
-| 1,000-float JSON array (`sepByVec(floatLit, ...)`) | 63.0 µs | **12.8 µs (4.9× faster)** |
-| 17.8 KB nested JSON (200 objects, full DOM) | 67.1 µs (~265 MB/s) | **57.7 µs (~309 MB/s, min 55.8 µs)** |
-| 64 KB identifier stream (`takeWhileChars` SIMD LUT) | — | **5.13 µs (~12.8 GB/s)** |
-| Arithmetic expression (`prattInfix` + direct `?`) | — | **445 ns (2.25M ops/s)** |
+| Benchmark | Combinator `Parser a` | Direct-Style `ByteParse` (L1+L2) | Speedup |
+| --- | ---: | ---: | ---: |
+| Arithmetic expression (`chainl1 + fix` vs Direct-Style) | 954.8 ns | **291.0 ns (3.44M ops/s)** | **3.28×** |
+| 1,000-string JSON array (`Vec`) | 39.20 µs | **13.16 µs** | **2.98×** |
+| Nested S-expr (100 forms) | 99.84 µs | **35.76 µs** | **2.79×** |
+| 1,000-float JSON array (`Vec`) | 23.70 µs | **13.22 µs** | **1.79×** |
+| 17.8 KB nested JSON (200 objects, full DOM) | 73.94 µs (~241 MB/s) | **47.05 µs (~378 MB/s)** | **1.57×** |
 
 ## Migrating from `v0.2.x` to `v0.3.0`
 

@@ -1,8 +1,17 @@
-/// Sidra-native, compiler-grade parser combinators (`parsec` v0.3.1).
+/// Sidra-native, compiler-grade parser combinators & Direct-Style effect parsers (`parsec`).
 ///
 /// Submodules:
 /// - `parsec.core`: Zero-SIMD generic combinators, `pratt`, `recover`, `Span`, & `TokCursor t`
 /// - `parsec.byte`: `ByteCursor`, Clinger IEEE-754 `floatLit`, `tokenize`, & `std.simd` scanners
+/// - `parsec.direct`: Direct-Style `ParseCursor` (L1) + `ParseAbort` (L2) effect parsing,
+///   native `while`-loop combinators, and `Reflect` / `toParser` / `liftParser` bridges
 
 pub use parsec.core.*
 pub use parsec.byte.*
+pub use parsec.direct.{
+    ParseCursor, ParseAbort, Parse, ByteParse, TokParse,
+    liftParser, liftResult, toParser, reifyParse, runParseCursor,
+    runParse, runParseNamed, runParsePartial, runParseRecovering, runParseWith,
+    runParseTokens, runParseTokensFile, runParseTokensRecovering,
+    tryParse, attempt
+}
