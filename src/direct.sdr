@@ -1,0 +1,2326 @@
+/// Direct-style algebraic-effect parsing (`parsec.direct`): Layer 1 cursor evidence +
+/// Layer 2 abortive failure/backtracking + `Reflect` bridge for `Parser s a` (zero L3, zero
+/// intermediate combinator closure allocation).
+///
+/// Architecture:
+/// - `ParseCursor s` is a pure **Layer 1** (tail-resumptive) effect installed once by
+///   `runParse*` / `runParseTokens*` / `toParser`.
+/// - `ParseAbort` is a dedicated **Layer 2** (abortive `: Never`) effect that composes
+///   orthogonally with user `std.eff.Fail e` / `std.eff.Missing` / `State` / `Emit` effects
+///   and unwinds `defer` blocks in LIFO order.
+/// - Backtracking combinators (`orElse`, `tryParse`, `opt`, `many*`, `sepBy*`, `pratt*`,
+///   `recover`) catch only `ParseAbort` (L2) without ever re-wrapping or forwarding L1
+///   `ParseCursor` evidence, and iterate via native `while` loops.
+/// - `instance Reflect (Parser s a) a {ParseCursor s, ParseAbort}` lets any existing
+///   `Parser s a` / `ByteParser a` / `TokParser t a` run directly with `?` inside `/ Parse s`.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.vec.{Vec, vecNew, vecPush, vecLen, vecGetOr}
+use std.eff.Reflect
+use std.simd.SimdByteSet
+use parsec.core.{
+    Span, Spanned, ParseFail, ParseError, CursorCtx, Cursor, Parser, TokEntry, TokCursor, InfixInfo,
+    ScopedOverrideState,
+    curSave, curRestore, curMoved, curOffset, curLastEnd, curHadNewline, curAtEnd, curAdvanceOne, curCtx,
+    ctxIsCommitted, ctxSetCommitted, curFailAt, curFailSpan,
+    resetBranchErr, restoreSavedCtxClean, ensureErrRecorded, swallowBranchFail,
+    scopedOverrideEnter, scopedOverrideFinishOk, scopedOverrideFinishErr,
+    ctxRecordRecoveredError, revListIter, finishErrorFor, drainDiags,
+    newTokCursor, tokEofOffset,
+    peekTok as corePeekTok, peekTokKind as corePeekTokKind, atTok as coreAtTok,
+    atTokIf as coreAtTokIf, peekNthTok as corePeekNthTok, pushToken as corePushToken,
+    bumpTok as coreBumpTok, tokEof as coreTokEof,
+    eatTok as coreEatTok, expectTok as coreExpectTok,
+    eatTokIf as coreEatTokIf, expectTokIf as coreExpectTokIf,
+    matchTok as coreMatchTok, expectMatchTok as coreExpectMatchTok
+}
+use parsec.byte.{
+    ByteCursor, newByteCursor, syncBareByteFail, skipSpacesRaw, byteLabel,
+    byteSrc, byteLen, bytePos, byteSetPos, bytePeek, byteBump,
+    eatByte as byteEatByte, expectByte as byteExpectByte,
+    eatChar as byteEatChar, expectChar as byteExpectChar,
+    eatTag as byteEatTag, eatSymbol as byteEatSymbol, expectSymbol as byteExpectSymbol,
+    skipSpaces1 as byteSkipSpaces1, skipHorizontalSpaces as byteSkipHorizontalSpaces,
+    skipTrivia as byteSkipTrivia,
+    byteTakeN, byteTakeWhile, byteTakeWhile1, byteSkipWhile, byteSkipWhile1,
+    byteTakeUntilByte, byteSkipUntilByte,
+    byteTakeWhileByteSet, byteTakeWhile1ByteSet, byteSkipWhileByteSet, byteSkipWhile1ByteSet,
+    byteTakeUntilByteSet, byteSkipUntilByteSet,
+    ident as byteIdent, identSpan as byteIdentSpan,
+    uint as byteUint, decInt as byteDecInt, decInt64 as byteDecInt64,
+    hexInt as byteHexInt, floatLit as byteFloatLit,
+    quotedString as byteQuotedString, quotedStringSpan as byteQuotedStringSpan
+}
+
+// ============================================================================
+// Layer 1 Cursor Effect + Layer 2 Abort Effect + Row Aliases
+// ============================================================================
+
+/// Layer 1 (tail-resumptive) cursor access effect for direct-style parsing over any `Cursor s snap`.
+pub effect ParseCursor s {
+    /// Return the active parser cursor `s`.
+    def cursor(): s,
+}
+
+/// Layer 2 (abortive) parse failure effect carrying an unboxed `ParseFail` offset marker.
+///
+/// Separate from `std.eff.Fail e` so direct-style parsers compose freely with user `Fail e`
+/// effects without effect-constructor collisions.
+pub effect ParseAbort {
+    /// Abort the innermost parse handler with `err`, unwinding `defer` blocks in LIFO order.
+    def abort(err: ParseFail): Never,
+}
+
+/// Combined L1 cursor + L2 failure effect row for generic `Cursor s snap` parsers.
+pub type Parse s = {ParseCursor s, ParseAbort}
+
+/// Direct-style byte-stream parsing effect row (`ByteCursor` L1 + `ParseAbort` L2).
+pub type ByteParse = {ParseCursor ByteCursor, ParseAbort}
+
+/// Direct-style token-stream parsing effect row (`TokCursor t` L1 + `ParseAbort` L2).
+pub type TokParse t = {ParseCursor (TokCursor t), ParseAbort}
+
+// ============================================================================
+// Bridge Layer: `Reflect`, `liftParser`, `liftResult`, `toParser`, `reifyParse`
+// ============================================================================
+
+/// Lift any legacy `Parser s a` (`ByteParser a`, `TokParser t a`, or generic `Parser s a`)
+/// into direct-style `/ Parse s`, enabling `oldParser?` via `std.eff.Reflect`.
+instance Reflect (Parser s a) a {ParseCursor s, ParseAbort} {
+    def reflect(p) = match p(ParseCursor.cursor()) {
+        Ok(v) -> v,
+        Err(e) -> ParseAbort.abort(e),
+    }
+}
+
+/// Explicitly run a `Parser s a` inside a direct-style `/ Parse s` computation (zero wrapper closure).
+pub def liftParser(p: Parser s a): a / Parse s =
+    match p(ParseCursor.cursor()) {
+        Ok(v) -> v,
+        Err(e) -> ParseAbort.abort(e),
+    }
+
+/// Lift an unboxed `Result a ParseFail` into `ParseAbort`.
+pub def liftResult(res: Result a ParseFail): a / ParseAbort = match res {
+    Ok(v) -> v,
+    Err(e) -> ParseAbort.abort(e),
+}
+
+/// Convert a pure direct-style `/ Parse s` computation into a reusable `Parser s a`.
+pub def toParser(body: () -> a / Parse s): Parser s a =
+    (s: s) -> match body() {
+        v -> Ok(v),
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> Err(err),
+    }
+
+/// Reify `ParseAbort` into `Result a ParseFail` while leaving `ParseCursor` and outer effects `/ e` untouched.
+pub def reifyParse(body: () -> a / {ParseAbort | e}): Result a ParseFail / e =
+    match body() {
+        v -> Ok(v),
+        effect ParseAbort.abort(err) -> Err(err),
+    }
+
+/// Execute a direct-style `/ {Parse s | e}` body against an existing cursor `s`,
+/// returning `Result a ParseFail / e` (ideal for incrementally adopting direct-style inside existing parsers).
+pub def runParseCursor(s: s, body: () -> a / {Parse s | e}): Result a ParseFail / e =
+    match body() {
+        v -> Ok(v),
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> Err(err),
+    }
+
+// ============================================================================
+// Top-Level Runners (ByteCursor, TokCursor, and Generic Cursor; Effect-Polymorphic `/ e`)
+// ============================================================================
+
+/// Run a direct-style byte parser on `src` with an explicit `source` name, requiring full consumption.
+pub def runParseNamed(
+    source: String,
+    src: String,
+    body: () -> a / {ByteParse | e}
+): Result a ParseError / e = {
+    let s = newByteCursor(src, source, 0);
+    match body() {
+        v -> {
+            if (bytePos(s) == byteLen(s)) Ok(v)
+            else {
+                let _: Result Void ParseFail = curFailAt(s, bytePos(s), "end of input", "");
+                Err(finishErrorFor(s))
+            }
+        },
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> {
+            syncBareByteFail(s, err);
+            Err(finishErrorFor(s))
+        },
+    }
+}
+
+/// Run a direct-style byte parser on `src`, requiring full consumption of input.
+pub def runParse(src: String, body: () -> a / {ByteParse | e}): Result a ParseError / e =
+    runParseNamed("<input>", src, body)
+
+/// Run a direct-style byte parser on a prefix of `src`, returning `(value, nextOffset)` without requiring EOF.
+pub def runParsePartial(src: String, body: () -> a / {ByteParse | e}): Result (a, Int) ParseError / e = {
+    let s = newByteCursor(src, "<input>", 0);
+    match body() {
+        v -> Ok((v, bytePos(s))),
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> {
+            syncBareByteFail(s, err);
+            Err(finishErrorFor(s))
+        },
+    }
+}
+
+/// Run a direct-style byte parser on `src`, collecting all recovered `ParseError`s alongside any partial AST.
+pub def runParseRecovering(
+    source: String,
+    src: String,
+    body: () -> a / {ByteParse | e}
+): (Option a, Vec ParseError) / e = {
+    let s = newByteCursor(src, source, 0);
+    match body() {
+        v -> {
+            let errs = drainDiags(s);
+            if (bytePos(s) != byteLen(s)) {
+                let _: Result Void ParseFail = curFailAt(s, bytePos(s), "end of input", "");
+                vecPush(errs, finishErrorFor(s))
+            };
+            (Some(v), errs)
+        },
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> {
+            syncBareByteFail(s, err);
+            let errs = drainDiags(s);
+            vecPush(errs, finishErrorFor(s));
+            (None, errs)
+        },
+    }
+}
+
+/// Run a direct-style parser over any pre-constructed `Cursor s snap`, requiring full consumption.
+pub def (Cursor s snap) => runParseWith(
+    s: s,
+    body: () -> a / {Parse s | e}
+): Result a ParseError / e =
+    match body() {
+        v -> {
+            if (curAtEnd(s)) Ok(v)
+            else {
+                let _: Result Void ParseFail = curFailAt(s, curOffset(s), "end of input", "");
+                Err(finishErrorFor(s))
+            }
+        },
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> {
+            let _ = ensureErrRecorded(curCtx(s), err);
+            Err(finishErrorFor(s))
+        },
+    }
+
+/// Run a direct-style token parser over an `ImmArray (TokEntry t)` with explicit `fileId`, requiring full consumption.
+pub def runParseTokensFile(
+    src: String,
+    tokens: ImmArray (TokEntry t),
+    source: String,
+    fileId: Int,
+    describeTok: t -> String,
+    body: () -> a / {TokParse t | e}
+): Result a ParseError / e = {
+    let s = newTokCursor(src, tokens, source, fileId, describeTok);
+    runParseWith(s, body)
+}
+
+/// Run a direct-style token parser over an `ImmArray (TokEntry t)`, requiring full consumption.
+pub def runParseTokens(
+    src: String,
+    tokens: ImmArray (TokEntry t),
+    source: String,
+    describeTok: t -> String,
+    body: () -> a / {TokParse t | e}
+): Result a ParseError / e =
+    runParseTokensFile(src, tokens, source, 0, describeTok, body)
+
+/// Run a direct-style token parser collecting all recovered `ParseError`s alongside any partial AST.
+pub def runParseTokensRecovering(
+    src: String,
+    tokens: ImmArray (TokEntry t),
+    source: String,
+    fileId: Int,
+    describeTok: t -> String,
+    body: () -> a / {TokParse t | e}
+): (Option a, Vec ParseError) / e = {
+    let s = newTokCursor(src, tokens, source, fileId, describeTok);
+    match body() {
+        v -> {
+            let errs = drainDiags(s);
+            if (!curAtEnd(s)) {
+                let _: Result Void ParseFail = curFailAt(s, curOffset(s), "end of input", "");
+                vecPush(errs, finishErrorFor(s))
+            };
+            (Some(v), errs)
+        },
+        effect ParseCursor.cursor() -> resume(s),
+        effect ParseAbort.abort(err) -> {
+            let _ = ensureErrRecorded(curCtx(s), err);
+            let errs = drainDiags(s);
+            vecPush(errs, finishErrorFor(s));
+            (None, errs)
+        },
+    }
+}
+
+// ============================================================================
+// Core L1 Cursor & L2 Failure Primitives
+// ============================================================================
+
+/// Return the active cursor handle `s` (pure L1).
+pub def cursor(): s / ParseCursor s = ParseCursor.cursor()
+
+/// Snapshot the active cursor in O(1) (pure L1).
+pub def (Cursor s snap) => save(): snap / ParseCursor s =
+    curSave(ParseCursor.cursor())
+
+/// Restore the active cursor to a previously saved snapshot in O(1) (pure L1).
+pub def (Cursor s snap) => restore(snap: snap): Void / ParseCursor s =
+    curRestore(ParseCursor.cursor(), snap)
+
+/// Return `true` iff the cursor has moved since `snap` (pure L1).
+pub def (Cursor s snap) => moved(snap: snap): Bool / ParseCursor s =
+    curMoved(ParseCursor.cursor(), snap)
+
+/// Return the current byte offset of the active cursor (pure L1).
+pub def (Cursor s snap) => offset(): Int / ParseCursor s =
+    curOffset(ParseCursor.cursor())
+
+/// Return the end byte offset of the last consumed byte/token (pure L1).
+pub def (Cursor s snap) => lastEnd(): Int / ParseCursor s =
+    curLastEnd(ParseCursor.cursor())
+
+/// Return `true` iff the active cursor is at EOF (pure L1).
+pub def (Cursor s snap) => atEnd(): Bool / ParseCursor s =
+    curAtEnd(ParseCursor.cursor())
+
+/// Return `true` iff a `\n` newline preceded the upcoming byte/token (pure L1).
+pub def (Cursor s snap) => hadNewline(): Bool / ParseCursor s =
+    curHadNewline(ParseCursor.cursor())
+
+/// Mark the byte offset where the next item begins (pair with `spanFrom`, pure L1).
+pub def (Cursor s snap) => mark(): Int / ParseCursor s =
+    curOffset(ParseCursor.cursor())
+
+/// Build a tight `Span` from a previously marked `startOffset` to the end of the last consumed item (pure L1).
+pub def (Cursor s snap) => spanFrom(startOffset: Int): Span / ParseCursor s = {
+    let s = ParseCursor.cursor();
+    let m = @(curCtx(s));
+    let le = curLastEnd(s);
+    let endOff = if (le < startOffset) startOffset else le;
+    Span { fileId: m.fileId, start: startOffset, end: endOff }
+}
+
+/// Mark the current branch as committed (`cut`), preventing outer `orElse`/`opt`/`many*` from backtracking (pure L1).
+pub def (Cursor s snap) => commit(): Void / ParseCursor s =
+    ctxSetCommitted(curCtx(ParseCursor.cursor()), true)
+
+/// Record a failure at the current cursor offset and abort via L2 `ParseAbort`.
+pub def (Cursor s snap) => fail(expected: String): a / Parse s = {
+    let s = ParseCursor.cursor();
+    let _: Result Void ParseFail = curFailAt(s, curOffset(s), expected, "");
+    ParseAbort.abort(ParseFail(curOffset(s)))
+}
+
+/// Record a failure with diagnostic `hint` at the current cursor offset and abort via L2 `ParseAbort`.
+pub def (Cursor s snap) => failHint(expected: String, hint: String): a / Parse s = {
+    let s = ParseCursor.cursor();
+    let _: Result Void ParseFail = curFailAt(s, curOffset(s), expected, hint);
+    ParseAbort.abort(ParseFail(curOffset(s)))
+}
+
+/// Record a failure at an explicit byte `off` with `expected` and `hint` and abort via L2 `ParseAbort`.
+pub def (Cursor s snap) => failAt(off: Int, expected: String, hint: String): a / Parse s = {
+    let s = ParseCursor.cursor();
+    let baseOff = if (off < 0) 0 else off;
+    let _: Result Void ParseFail = curFailAt(s, baseOff, expected, hint);
+    ParseAbort.abort(ParseFail(baseOff))
+}
+
+/// Record a failure preserving an explicit multi-byte/multi-token `Span` and abort via L2 `ParseAbort`.
+pub def (Cursor s snap) => failSpan(sp: Span, expected: String, hint: String): a / Parse s = {
+    let s = ParseCursor.cursor();
+    let baseStart = if (sp.start < 0) 0 else sp.start;
+    let _: Result Void ParseFail = curFailSpan(s, baseStart, sp.end, expected, hint);
+    ParseAbort.abort(ParseFail(baseStart))
+}
+
+/// Commit the current branch around `body`: outer `orElse`/`opt`/`many*` will not backtrack on failure.
+pub def (Cursor s snap) => cut(body: () -> a / {Parse s | e}): a / {Parse s | e} = {
+    let ctxCell = curCtx(ParseCursor.cursor());
+    ctxSetCommitted(ctxCell, true);
+    match body() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    }
+}
+
+// ============================================================================
+// ByteCursor L1/L2 Primitives (Zero Closure Allocation)
+// ============================================================================
+
+/// Underlying input string of the active `ByteCursor` (pure L1).
+pub def src(): String / ParseCursor ByteCursor =
+    byteSrc(ParseCursor.cursor())
+
+/// Total byte length of the active `ByteCursor` (pure L1).
+pub def len(): Int / ParseCursor ByteCursor =
+    byteLen(ParseCursor.cursor())
+
+/// Current byte offset of the active `ByteCursor` (pure L1).
+pub def pos(): Int / ParseCursor ByteCursor =
+    bytePos(ParseCursor.cursor())
+
+/// Set the byte offset of the active `ByteCursor` directly (pure L1).
+pub def setPos(nextPos: Int): Void / ParseCursor ByteCursor =
+    byteSetPos(ParseCursor.cursor(), nextPos)
+
+/// Peek the next byte (`0..255`), or `-1` at EOF (pure L1).
+pub def peek(): Int / ParseCursor ByteCursor =
+    bytePeek(ParseCursor.cursor())
+
+/// Consume and return the next byte (`0..255`), or `-1` at EOF without aborting (pure L1).
+pub def bump(): Int / ParseCursor ByteCursor =
+    byteBump(ParseCursor.cursor())
+
+/// Consume and return the next byte (`0..255`), aborting on EOF (L1 + L2).
+pub def next(): Int / ByteParse = {
+    let s = ParseCursor.cursor();
+    let b = byteBump(s);
+    if (b < 0) {
+        let off = bytePos(s);
+        let _: Result Void ParseFail = curFailAt(s, off, "any byte", "");
+        ParseAbort.abort(ParseFail(off))
+    } else b
+}
+
+/// Consume and return the next single ASCII/byte `Char`, aborting on EOF (L1 + L2).
+pub def nextChar(): Char / ByteParse = {
+    let s = ParseCursor.cursor();
+    let b = byteBump(s);
+    if (b < 0) {
+        let off = bytePos(s);
+        let _: Result Void ParseFail = curFailAt(s, off, "any character", "");
+        ParseAbort.abort(ParseFail(off))
+    } else intToChar(b)
+}
+
+/// Succeed iff the active `ByteCursor` is at EOF (L1 + L2).
+pub def eof(): Void / ByteParse = {
+    let s = ParseCursor.cursor();
+    let i = bytePos(s);
+    if (i < byteLen(s)) {
+        let _: Result Void ParseFail = curFailAt(s, i, "end of input", "");
+        ParseAbort.abort(ParseFail(i))
+    }
+}
+
+// ============================================================================
+// Choice, Backtracking, Lookahead & Scoped Diagnostics (L2-Only Handlers)
+// ============================================================================
+
+/// Ordered choice: run `p1`; on uncommitted failure, rewind cursor and run `p2`.
+/// Catches only `ParseAbort` (L2), leaving L1 `ParseCursor` evidence untouched.
+pub def (Cursor s snap) => orElse(
+    p1: () -> a / {Parse s | e},
+    p2: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match p1() {
+        v -> {
+            settled <- true;
+            resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
+            v
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted(ctxCell)) {
+                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+                curRestore(s, snap);
+                swallowBranchFail(ctxCell, err, savedCommitted);
+                match p2() {
+                    v -> {
+                        resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
+                        v
+                    },
+                    effect ParseAbort.abort(err2) ->
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err2)),
+                }
+            }
+        },
+    }
+}
+
+/// Speculative backtracking wrapper: run `body`; on failure, rewind cursor to its entry snapshot
+/// and restore outer commitment even if `body` called `commit()`, then re-abort so an enclosing
+/// `orElse` / `opt` / `many*` can backtrack cleanly.
+pub def (Cursor s snap) => tryParse(body: () -> a / {Parse s | e}): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match body() {
+        v -> {
+            settled <- true;
+            resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
+            v
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            let recorded = ensureErrRecorded(ctxCell, err);
+            curRestore(s, snap);
+            ctxSetCommitted(ctxCell, savedCommitted);
+            ParseAbort.abort(recorded)
+        },
+    }
+}
+
+/// Alias for `tryParse` (matching `parsec.core.backtrack`).
+pub def (Cursor s snap) => backtrack(body: () -> a / {Parse s | e}): a / {Parse s | e} =
+    tryParse(body)
+
+/// Run `body` speculatively without propagating `ParseAbort`: returns `Some(v)` on match,
+/// or rewinds cursor to entry snapshot (even across `commit()`) and returns `None` on failure.
+pub def (Cursor s snap) => attempt(body: () -> a / {Parse s | e}): Option a / {ParseCursor s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match body() {
+        v -> {
+            settled <- true;
+            resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
+            Some(v)
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            None
+        },
+    }
+}
+
+/// Parse `body` optionally: returns `Some(v)` on match, `None` (with rewind) on uncommitted failure,
+/// and propagates `ParseAbort` if `body` failed after `commit()`.
+pub def (Cursor s snap) => opt(body: () -> a / {Parse s | e}): Option a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match body() {
+        v -> {
+            settled <- true;
+            resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
+            Some(v)
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted(ctxCell)) {
+                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+                curRestore(s, snap);
+                swallowBranchFail(ctxCell, err, savedCommitted);
+                None
+            }
+        },
+    }
+}
+
+/// Parse `body` optionally, returning `fallback` on uncommitted failure.
+pub def (Cursor s snap) => optOr(
+    body: () -> a / {Parse s | e},
+    fallback: a
+): a / {Parse s | e} = match opt(body) {
+    Some(v) -> v,
+    None -> fallback,
+}
+
+/// Positive lookahead: run `body` without advancing the cursor or polluting diagnostics.
+pub def (Cursor s snap) => lookahead(body: () -> a / {Parse s | e}): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCtx = @ctxCell;
+    defer {
+        curRestore(s, snap);
+        restoreSavedCtxClean(ctxCell, savedCtx)
+    };
+    body()
+}
+
+/// Negative lookahead: succeed with `()` iff `body` fails, without advancing the cursor or polluting diagnostics.
+pub def (Cursor s snap) => notFollowedBy(
+    body: () -> a / {Parse s | e},
+    expected: String
+): Void / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCtx = @ctxCell;
+    let matched = {
+        defer {
+            curRestore(s, snap);
+            restoreSavedCtxClean(ctxCell, savedCtx)
+        };
+        match body() {
+            _ -> true,
+            effect ParseAbort.abort(_) -> false,
+        }
+    };
+    if (matched) fail(expected)
+}
+
+/// Require that no `\n` occurred before `body` (disambiguates `f(x)\n(y)` postfix calls).
+pub def (Cursor s snap) => sameLine(
+    expected: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    if (curHadNewline(s)) fail(expected)
+    else {
+        let ctxCell = curCtx(s);
+        match body() {
+            v -> v,
+            effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+        }
+    }
+}
+
+/// Require that a `\n` occurred before `body` (or cursor is at EOF).
+pub def (Cursor s snap) => requireNewline(
+    expected: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    if (curHadNewline(s) || curAtEnd(s)) {
+        let ctxCell = curCtx(s);
+        match body() {
+            v -> v,
+            effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+        }
+    } else fail(expected)
+}
+
+/// Run `body` and return `(span, value)` with tight token/byte boundaries.
+pub def (Cursor s snap) => spanOf(body: () -> a / {Parse s | e}): (Span, a) / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let start = curOffset(s);
+    let ctxCell = curCtx(s);
+    match body() {
+        v -> (spanFrom(start), v),
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    }
+}
+
+/// Run `body` and wrap its result in `Spanned { span, value }`.
+pub def (Cursor s snap) => spanned(body: () -> a / {Parse s | e}): Spanned a / {Parse s | e} = {
+    let (sp, v) = spanOf(body);
+    Spanned { span: sp, value: v }
+}
+
+/// Run `body` and combine its `Span` and value via `f(span, value)`.
+pub def (Cursor s snap) => mapWithSpan(
+    body: () -> a / {Parse s | e},
+    f: (Span, a) -> b / e
+): b / {Parse s | e} = {
+    let (sp, v) = spanOf(body);
+    f(sp, v)
+}
+
+def (Cursor s snap) => runScopedOverrideDirect(
+    overrideExp: Bool,
+    newExp: String,
+    overrideHint: Bool,
+    newHint: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let st: ScopedOverrideState = scopedOverrideEnter(ctxCell, curOffset(s));
+    let settled = cell false;
+    defer {
+        if (!@settled) scopedOverrideFinishOk(ctxCell, st)
+    };
+    match body() {
+        v -> {
+            settled <- true;
+            scopedOverrideFinishOk(ctxCell, st);
+            v
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            ParseAbort.abort(scopedOverrideFinishErr(ctxCell, st, err, overrideExp, newExp, overrideHint, newHint))
+        },
+    }
+}
+
+/// Override `expected` when `body` fails right at its entry offset.
+pub def (Cursor s snap) => label(
+    expected: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} =
+    runScopedOverrideDirect(true, expected, false, "", body)
+
+/// Attach a diagnostic `hint` when `body` fails right at its entry offset.
+pub def (Cursor s snap) => withHint(
+    hint: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} =
+    runScopedOverrideDirect(false, "", true, hint, body)
+
+/// Override both `expected` and `hint` when `body` fails right at its entry offset.
+pub def (Cursor s snap) => expect(
+    expected: String,
+    hint: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} =
+    runScopedOverrideDirect(true, expected, true, hint, body)
+
+/// Validate `body`'s output with `pred`, rewinding and failing at `body`'s start if `pred` returns `false`.
+pub def (Cursor s snap) => verify(
+    pred: a -> Bool / e,
+    expected: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let entryOff = curOffset(s);
+    let ctxCell = curCtx(s);
+    let v = match body() {
+        okVal -> okVal,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    if (pred(v)) v
+    else {
+        curRestore(s, snap);
+        failAt(entryOff, expected, "")
+    }
+}
+
+/// Transform and filter `body`'s output via `f: a -> Option b`, rewinding on `None`.
+pub def (Cursor s snap) => filterMap(
+    f: a -> Option b / e,
+    expected: String,
+    body: () -> a / {Parse s | e}
+): b / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let entryOff = curOffset(s);
+    let ctxCell = curCtx(s);
+    let v = match body() {
+        okVal -> okVal,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    match f(v) {
+        Some(out) -> out,
+        None -> {
+            curRestore(s, snap);
+            failAt(entryOff, expected, "")
+        },
+    }
+}
+
+// ============================================================================
+// Native `while`-Loop Repetition, Separation, Chains & Delimiters (Zero Closure Alloc)
+// ============================================================================
+
+/// Parse `openP`, then `body`, then `closeP`, returning `body`'s value.
+pub def between(
+    openP: () -> o / {Parse s | e},
+    closeP: () -> c / {Parse s | e},
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let _ = openP();
+    let res = body();
+    let _ = closeP();
+    res
+}
+
+/// Parse `openP`, then `body`, then `closeP`, attaching `closeHint` if `closeP` fails at its entry offset.
+pub def (Cursor s snap) => delimited(
+    openP: () -> o / {Parse s | e},
+    closeP: () -> c / {Parse s | e},
+    closeHint: String,
+    body: () -> a / {Parse s | e}
+): a / {Parse s | e} = {
+    let ctxCell = curCtx(ParseCursor.cursor());
+    let _ = match openP() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let res = match body() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let _ = withHint(closeHint, closeP);
+    res
+}
+
+/// Parse zero or more occurrences of `item` into a `Vec a` using a native `while` loop.
+pub def (Cursor s snap) => manyVec(item: () -> a / {Parse s | e}): Vec a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let out: Vec a = vecNew();
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            v -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                vecPush(out, v);
+                if (!curMoved(s, snap)) {
+                    resetBranchErr(ctxCell, nextCommitted);
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    out
+}
+
+/// Parse one or more occurrences of `item` into a `Vec a` using a native `while` loop.
+pub def (Cursor s snap) => many1Vec(item: () -> a / {Parse s | e}): Vec a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match item() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let out: Vec a = vecNew();
+    vecPush(out, first);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            v -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                vecPush(out, v);
+                if (!curMoved(s, snap)) {
+                    resetBranchErr(ctxCell, nextCommitted);
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    out
+}
+
+/// Repeatedly parse `item` into a `Vec a` until `endP` succeeds (native `while` loop).
+pub def (Cursor s snap) => manyUntilVec(
+    item: () -> a / {Parse s | e},
+    endP: () -> endT / {Parse s | e}
+): Vec a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let out: Vec a = vecNew();
+    let going = cell true;
+    while (@going) {
+        let ended = {
+            let snap = curSave(s);
+            let savedCtx = @ctxCell;
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match endP() {
+                _ -> {
+                    settled <- true;
+                    let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                    resetBranchErr(ctxCell, nextCommitted);
+                    true
+                },
+                effect ParseAbort.abort(endErr) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
+                    } else if (curAtEnd(s)) {
+                        if (@savedCommitted) ctxSetCommitted(ctxCell, true);
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
+                    } else {
+                        curRestore(s, snap);
+                        restoreSavedCtxClean(ctxCell, savedCtx);
+                        if (@savedCommitted) ctxSetCommitted(ctxCell, true);
+                        false
+                    }
+                },
+            }
+        };
+        if (ended) {
+            going <- false
+        } else {
+            let itemSnap = curSave(s);
+            let v = match item() {
+                okVal -> okVal,
+                effect ParseAbort.abort(itemErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, itemErr)),
+            };
+            let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+            savedCommitted <- nextCommitted;
+            vecPush(out, v);
+            if (!curMoved(s, itemSnap)) {
+                resetBranchErr(ctxCell, nextCommitted);
+                going <- false
+            }
+        }
+    };
+    out
+}
+
+/// Parse zero or more occurrences of `item` into a `List a` using a native `while` loop.
+pub def (Cursor s snap) => many(item: () -> a / {Parse s | e}): List a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let acc: Cell (List a) = cell Nil;
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            v -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                acc <- Cons(v, @acc);
+                if (!curMoved(s, snap)) {
+                    resetBranchErr(ctxCell, nextCommitted);
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    revListIter(@acc)
+}
+
+/// Parse one or more occurrences of `item` into a `List a` using a native `while` loop.
+pub def (Cursor s snap) => many1(item: () -> a / {Parse s | e}): List a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match item() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let acc: Cell (List a) = cell Cons(first, Nil);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            v -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                acc <- Cons(v, @acc);
+                if (!curMoved(s, snap)) {
+                    resetBranchErr(ctxCell, nextCommitted);
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    revListIter(@acc)
+}
+
+/// Parse and discard zero or more occurrences of `item` (zero allocation, native `while` loop).
+pub def (Cursor s snap) => skipMany(item: () -> a / {Parse s | e}): Void / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            _ -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                if (!curMoved(s, snap)) {
+                    resetBranchErr(ctxCell, nextCommitted);
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    }
+}
+
+/// Parse and discard one or more occurrences of `item` (zero allocation, native `while` loop).
+pub def (Cursor s snap) => skipMany1(item: () -> a / {Parse s | e}): Void / {Parse s | e} = {
+    let ctxCell = curCtx(ParseCursor.cursor());
+    let _ = match item() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    skipMany(item)
+}
+
+/// Streaming left-fold over zero or more `item` (zero intermediate `List`/`Vec` allocation).
+pub def (Cursor s snap) => foldMany(
+    init: b,
+    item: () -> a / {Parse s | e},
+    step: (b, a) -> b / e
+): b / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let acc = cell init;
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            v -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                resetBranchErr(ctxCell, nextCommitted);
+                acc <- step(@acc, v);
+                if (!curMoved(s, snap)) {
+                    going <- false
+                }
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    @acc
+}
+
+def (Cursor s snap) => sepByVecTail(
+    s: s,
+    ctxCell: Cell CursorCtx,
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e},
+    out: Vec a,
+    initCommitted: Bool
+): Vec a / {Parse s | e} = {
+    let savedCommitted = cell initCommitted;
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        let gotSep = {
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match sep() {
+                _ -> { settled <- true; true },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        false
+                    }
+                },
+            }
+        };
+        if (!gotSep) {
+            going <- false
+        } else {
+            let sepCut = ctxIsCommitted(ctxCell);
+            let sepCommitted = @savedCommitted || sepCut;
+            resetBranchErr(ctxCell, sepCut);
+            let settled = cell false;
+            defer {
+                if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match item() {
+                v -> {
+                    settled <- true;
+                    savedCommitted <- sepCommitted || ctxIsCommitted(ctxCell);
+                    vecPush(out, v)
+                },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        going <- false
+                    }
+                },
+            }
+        }
+    };
+    out
+}
+
+/// Parse zero or more `item` separated by `sep` into a `Vec a` (native `while` loop).
+pub def (Cursor s snap) => sepByVec(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): Vec a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let out: Vec a = vecNew();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match item() {
+        first -> {
+            settled <- true;
+            let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+            vecPush(out, first);
+            sepByVecTail(s, ctxCell, item, sep, out, nextCommitted)
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted(ctxCell)) {
+                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+                curRestore(s, snap);
+                swallowBranchFail(ctxCell, err, savedCommitted);
+                out
+            }
+        },
+    }
+}
+
+/// Parse one or more `item` separated by `sep` into a `Vec a` (native `while` loop).
+pub def (Cursor s snap) => sepBy1Vec(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): Vec a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match item() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let out: Vec a = vecNew();
+    vecPush(out, first);
+    sepByVecTail(s, ctxCell, item, sep, out, ctxIsCommitted(ctxCell))
+}
+
+/// Parse zero or more `item` separated by and optionally terminated by `sep` into a `Vec a`.
+pub def (Cursor s snap) => sepEndByVec(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): Vec a / {Parse s | e} = {
+    let out = sepByVec(item, sep);
+    if (vecLen(out) > 0) {
+        let _ = opt(sep);
+        ()
+    };
+    out
+}
+
+/// Parse one or more `item` separated by and optionally terminated by `sep` into a `Vec a`.
+pub def (Cursor s snap) => sepEndBy1Vec(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): Vec a / {Parse s | e} = {
+    let out = sepBy1Vec(item, sep);
+    let _ = opt(sep);
+    out
+}
+
+def (Cursor s snap) => sepByListTail(
+    s: s,
+    ctxCell: Cell CursorCtx,
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e},
+    first: a,
+    initCommitted: Bool
+): List a / {Parse s | e} = {
+    let savedCommitted = cell initCommitted;
+    let acc: Cell (List a) = cell Cons(first, Nil);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        let gotSep = {
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match sep() {
+                _ -> { settled <- true; true },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        false
+                    }
+                },
+            }
+        };
+        if (!gotSep) {
+            going <- false
+        } else {
+            let sepCut = ctxIsCommitted(ctxCell);
+            let sepCommitted = @savedCommitted || sepCut;
+            resetBranchErr(ctxCell, sepCut);
+            let settled = cell false;
+            defer {
+                if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match item() {
+                v -> {
+                    settled <- true;
+                    savedCommitted <- sepCommitted || ctxIsCommitted(ctxCell);
+                    acc <- Cons(v, @acc)
+                },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        going <- false
+                    }
+                },
+            }
+        }
+    };
+    revListIter(@acc)
+}
+
+/// Parse zero or more `item` separated by `sep` into a `List a` (native `while` loop).
+pub def (Cursor s snap) => sepBy(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): List a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let snap = curSave(s);
+    let ctxCell = curCtx(s);
+    let savedCommitted = ctxIsCommitted(ctxCell);
+    resetBranchErr(ctxCell, false);
+    let settled = cell false;
+    defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+    };
+    match item() {
+        first -> {
+            settled <- true;
+            let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+            sepByListTail(s, ctxCell, item, sep, first, nextCommitted)
+        },
+        effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted(ctxCell)) {
+                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+                curRestore(s, snap);
+                swallowBranchFail(ctxCell, err, savedCommitted);
+                Nil
+            }
+        },
+    }
+}
+
+/// Parse one or more `item` separated by `sep` into a `List a` (native `while` loop).
+pub def (Cursor s snap) => sepBy1(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): List a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match item() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    sepByListTail(s, ctxCell, item, sep, first, ctxIsCommitted(ctxCell))
+}
+
+/// Parse zero or more `item` separated by and optionally terminated by `sep` into a `List a`.
+pub def (Cursor s snap) => sepEndBy(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): List a / {Parse s | e} = {
+    let out = sepBy(item, sep);
+    match out {
+        Nil -> Nil,
+        Cons(_, _) -> {
+            let _ = opt(sep);
+            out
+        },
+    }
+}
+
+/// Parse one or more `item` separated by and optionally terminated by `sep` into a `List a`.
+pub def (Cursor s snap) => sepEndBy1(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e}
+): List a / {Parse s | e} = {
+    let out = sepBy1(item, sep);
+    let _ = opt(sep);
+    out
+}
+
+/// Parse zero or more `sep`-separated `item`s terminated by `endP` into `(Vec a, endT)`.
+pub def (Cursor s snap) => sepEndByUntilVec(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e},
+    endP: () -> endT / {Parse s | e}
+): (Vec a, endT) / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let out: Vec a = vecNew();
+    let result: Cell (Option endT) = cell None;
+    while (match @result { None -> true, Some(_) -> false }) {
+        let ended = {
+            let snap = curSave(s);
+            let savedCtx = @ctxCell;
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match endP() {
+                endVal -> {
+                    settled <- true;
+                    let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                    resetBranchErr(ctxCell, nextCommitted);
+                    result <- Some(endVal);
+                    true
+                },
+                effect ParseAbort.abort(endErr) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
+                    } else {
+                        curRestore(s, snap);
+                        restoreSavedCtxClean(ctxCell, savedCtx);
+                        if (@savedCommitted) ctxSetCommitted(ctxCell, true);
+                        false
+                    }
+                },
+            }
+        };
+        if (!ended) {
+            let v = match item() {
+                okVal -> okVal,
+                effect ParseAbort.abort(itemErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, itemErr)),
+            };
+            let itemCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+            vecPush(out, v);
+            let gotSep = {
+                let sepSnap = curSave(s);
+                let savedCtx2 = @ctxCell;
+                resetBranchErr(ctxCell, false);
+                let settled = cell false;
+                defer {
+                    if (!@settled && itemCommitted) ctxSetCommitted(ctxCell, true)
+                };
+                match sep() {
+                    _ -> {
+                        settled <- true;
+                        savedCommitted <- itemCommitted || ctxIsCommitted(ctxCell);
+                        true
+                    },
+                    effect ParseAbort.abort(sepErr) -> {
+                        settled <- true;
+                        if (ctxIsCommitted(ctxCell)) {
+                            ParseAbort.abort(ensureErrRecorded(ctxCell, sepErr))
+                        } else {
+                            curRestore(s, sepSnap);
+                            restoreSavedCtxClean(ctxCell, savedCtx2);
+                            if (itemCommitted) ctxSetCommitted(ctxCell, true);
+                            false
+                        }
+                    },
+                }
+            };
+            if (!gotSep) {
+                let endVal = match endP() {
+                    ev -> ev,
+                    effect ParseAbort.abort(endErr2) -> ParseAbort.abort(ensureErrRecorded(ctxCell, endErr2)),
+                };
+                resetBranchErr(ctxCell, itemCommitted || ctxIsCommitted(ctxCell));
+                result <- Some(endVal)
+            }
+        }
+    };
+    match @result {
+        Some(ev) -> (out, ev),
+        None -> fail("closing delimiter"),
+    }
+}
+
+/// `List` variant of `sepEndByUntilVec`.
+pub def (Cursor s snap) => sepEndByUntil(
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e},
+    endP: () -> endT / {Parse s | e}
+): (List a, endT) / {Parse s | e} = {
+    let (v, ev) = sepEndByUntilVec(item, sep, endP);
+    let acc: Cell (List a) = cell Nil;
+    let i = cell (vecLen(v) - 1);
+    while (@i >= 0) {
+        match std.vec.vecGet(v, @i) {
+            Some(x) -> acc <- Cons(x, @acc),
+            None -> (),
+        };
+        i <- @i - 1
+    };
+    (@acc, ev)
+}
+
+/// Streaming left-fold over zero or more `item` separated by `sep` (zero intermediate container).
+pub def (Cursor s snap) => foldSepBy(
+    init: b,
+    item: () -> a / {Parse s | e},
+    sep: () -> sepT / {Parse s | e},
+    step: (b, a) -> b / e
+): b / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let firstOpt = {
+        let snap0 = curSave(s);
+        let savedCommitted0 = ctxIsCommitted(ctxCell);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && savedCommitted0) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+            first -> {
+                settled <- true;
+                let nextCommitted = savedCommitted0 || ctxIsCommitted(ctxCell);
+                resetBranchErr(ctxCell, nextCommitted);
+                Some((first, nextCommitted))
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap0);
+                    swallowBranchFail(ctxCell, err, savedCommitted0);
+                    None
+                }
+            },
+        }
+    };
+    match firstOpt {
+        None -> init,
+        Some((first, initCommitted)) -> {
+            let acc = cell step(init, first);
+            let savedCommitted = cell initCommitted;
+            let going = cell true;
+            while (@going) {
+                let snap = curSave(s);
+                let gotSep = {
+                    resetBranchErr(ctxCell, false);
+                    let settled = cell false;
+                    defer {
+                        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+                    };
+                    match sep() {
+                        _ -> { settled <- true; true },
+                        effect ParseAbort.abort(err) -> {
+                            settled <- true;
+                            if (ctxIsCommitted(ctxCell)) {
+                                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                            } else {
+                                curRestore(s, snap);
+                                swallowBranchFail(ctxCell, err, @savedCommitted);
+                                false
+                            }
+                        },
+                    }
+                };
+                if (!gotSep) {
+                    going <- false
+                } else {
+                    let sepCut = ctxIsCommitted(ctxCell);
+                    let sepCommitted = @savedCommitted || sepCut;
+                    resetBranchErr(ctxCell, sepCut);
+                    let settled = cell false;
+                    defer {
+                        if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+                    };
+                    match item() {
+                        v -> {
+                            settled <- true;
+                            let nextCommitted = sepCommitted || ctxIsCommitted(ctxCell);
+                            savedCommitted <- nextCommitted;
+                            resetBranchErr(ctxCell, nextCommitted);
+                            acc <- step(@acc, v)
+                        },
+                        effect ParseAbort.abort(err) -> {
+                            settled <- true;
+                            if (ctxIsCommitted(ctxCell)) {
+                                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                            } else {
+                                curRestore(s, snap);
+                                swallowBranchFail(ctxCell, err, @savedCommitted);
+                                going <- false
+                            }
+                        },
+                    }
+                }
+            };
+            @acc
+        },
+    }
+}
+
+/// Parse exactly `n` occurrences of `item` into a `Vec a` (native `while` loop).
+pub def countVec(n: Int, item: () -> a / {Parse s | e}): Vec a / {Parse s | e} = {
+    let out: Vec a = vecNew();
+    let i = cell 0;
+    while (@i < n) {
+        vecPush(out, item());
+        i <- @i + 1
+    };
+    out
+}
+
+/// Parse exactly `n` occurrences of `item` into a `List a` (native `while` loop).
+pub def count(n: Int, item: () -> a / {Parse s | e}): List a / {Parse s | e} = {
+    let acc: Cell (List a) = cell Nil;
+    let i = cell 0;
+    while (@i < n) {
+        acc <- Cons(item(), @acc);
+        i <- @i + 1
+    };
+    revListIter(@acc)
+}
+
+/// Left-associative infix chain `term (op term)*` in a native `while` loop (zero list allocation).
+pub def (Cursor s snap) => chainl1(
+    term: () -> a / {Parse s | e},
+    op: () -> ((a, a) -> a) / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match term() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let acc = cell first;
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        let opOpt = {
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match op() {
+                combine -> { settled <- true; Some(combine) },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        None
+                    }
+                },
+            }
+        };
+        match opOpt {
+            None -> going <- false,
+            Some(combine) -> {
+                let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                resetBranchErr(ctxCell, opCommitted);
+                let rhs = match term() {
+                    v -> v,
+                    effect ParseAbort.abort(rhsErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, rhsErr)),
+                };
+                savedCommitted <- opCommitted || ctxIsCommitted(ctxCell);
+                acc <- combine(@acc, rhs)
+            },
+        }
+    };
+    @acc
+}
+
+/// Right-associative infix chain `term (op term)*` in a native `while` loop.
+pub def (Cursor s snap) => chainr1(
+    term: () -> a / {Parse s | e},
+    op: () -> ((a, a) -> a) / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let first = match term() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let vals: Vec a = vecNew();
+    let ops: Vec ((a, a) -> a) = vecNew();
+    vecPush(vals, first);
+    let savedCommitted = cell ctxIsCommitted(ctxCell);
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        let opOpt = {
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match op() {
+                combine -> { settled <- true; Some(combine) },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        None
+                    }
+                },
+            }
+        };
+        match opOpt {
+            None -> going <- false,
+            Some(combine) -> {
+                let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                resetBranchErr(ctxCell, opCommitted);
+                let rhs = match term() {
+                    v -> v,
+                    effect ParseAbort.abort(rhsErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, rhsErr)),
+                };
+                savedCommitted <- opCommitted || ctxIsCommitted(ctxCell);
+                vecPush(ops, combine);
+                vecPush(vals, rhs)
+            },
+        }
+    };
+    let nOps = vecLen(ops);
+    let acc = cell vecGetOr(vals, nOps, first);
+    let noop: (a, a) -> a = (x, _) -> x;
+    let k = cell (nOps - 1);
+    while (@k >= 0) {
+        let idx = @k;
+        let lhs = vecGetOr(vals, idx, first);
+        let combine = vecGetOr(ops, idx, noop);
+        acc <- combine(lhs, @acc);
+        k <- idx - 1
+    };
+    @acc
+}
+
+// ============================================================================
+// Direct-Style Dynamic Pratt Precedence Engine (`pratt*`)
+// ============================================================================
+
+def (Cursor s snap) => prattPostfixDirectLoop(
+    s: s,
+    ctxCell: Cell CursorCtx,
+    postfixStep: a -> Option a / {Parse s | e},
+    initCommitted: Bool,
+    initAcc: a
+): a / {Parse s | e} = {
+    let savedCommitted = cell initCommitted;
+    let acc = cell initAcc;
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match postfixStep(@acc) {
+            Some(nextAcc) -> {
+                settled <- true;
+                let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                savedCommitted <- nextCommitted;
+                resetBranchErr(ctxCell, nextCommitted);
+                acc <- nextAcc
+            },
+            None -> {
+                settled <- true;
+                curRestore(s, snap);
+                resetBranchErr(ctxCell, @savedCommitted);
+                going <- false
+            },
+            effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted(ctxCell)) {
+                    ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                    curRestore(s, snap);
+                    swallowBranchFail(ctxCell, err, @savedCommitted);
+                    going <- false
+                }
+            },
+        }
+    };
+    @acc
+}
+
+def (Cursor s snap) => prattInfixDirectLoop(
+    s: s,
+    ctxCell: Cell CursorCtx,
+    minPrec: Int,
+    prefix: () -> a / {Parse s | e},
+    postfixStep: a -> Option a / {Parse s | e},
+    infixOp: () -> InfixInfo op / {Parse s | e},
+    combine: (a, op, a) -> a / e,
+    initCommitted: Bool,
+    initLhs: a
+): a / {Parse s | e} = {
+    let savedCommitted = cell initCommitted;
+    let lhs = cell initLhs;
+    let going = cell true;
+    while (@going) {
+        let snap = curSave(s);
+        let savedCtx = @ctxCell;
+        let infoOpt = {
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+                if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match infixOp() {
+                info -> { settled <- true; Some(info) },
+                effect ParseAbort.abort(err) -> {
+                    settled <- true;
+                    if (ctxIsCommitted(ctxCell)) {
+                        ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                    } else {
+                        curRestore(s, snap);
+                        swallowBranchFail(ctxCell, err, @savedCommitted);
+                        None
+                    }
+                },
+            }
+        };
+        match infoOpt {
+            None -> going <- false,
+            Some(info) -> {
+                if (info.prec < minPrec) {
+                    curRestore(s, snap);
+                    restoreSavedCtxClean(ctxCell, savedCtx);
+                    ctxSetCommitted(ctxCell, @savedCommitted);
+                    going <- false
+                } else {
+                    let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+                    let nextMin = if (info.rightAssoc) info.prec else info.prec + 1;
+                    let rhs0 = {
+                        resetBranchErr(ctxCell, false);
+                        let settled = cell false;
+                        defer {
+                            if (!@settled && opCommitted) ctxSetCommitted(ctxCell, true)
+                        };
+                        match prefix() {
+                            v -> { settled <- true; v },
+                            effect ParseAbort.abort(rhsErr) -> {
+                                settled <- true;
+                                let recorded = ensureErrRecorded(ctxCell, rhsErr);
+                                ctxSetCommitted(ctxCell, true);
+                                ParseAbort.abort(recorded)
+                            },
+                        }
+                    };
+                    let rhs0Committed = opCommitted || ctxIsCommitted(ctxCell);
+                    resetBranchErr(ctxCell, rhs0Committed);
+                    let rhsPost = match prattPostfixDirectLoop(s, ctxCell, postfixStep, rhs0Committed, rhs0) {
+                        v -> v,
+                        effect ParseAbort.abort(postErr) -> {
+                            let recorded = ensureErrRecorded(ctxCell, postErr);
+                            ctxSetCommitted(ctxCell, true);
+                            ParseAbort.abort(recorded)
+                        },
+                    };
+                    let rhsPostCommitted = rhs0Committed || ctxIsCommitted(ctxCell);
+                    let rhs = match prattInfixDirectLoop(
+                        s, ctxCell, nextMin, prefix, postfixStep, infixOp, combine, rhsPostCommitted, rhsPost
+                    ) {
+                        v -> v,
+                        effect ParseAbort.abort(rhsInfixErr) -> {
+                            let recorded = ensureErrRecorded(ctxCell, rhsInfixErr);
+                            ctxSetCommitted(ctxCell, true);
+                            ParseAbort.abort(recorded)
+                        },
+                    };
+                    let nextCommitted = rhsPostCommitted || ctxIsCommitted(ctxCell);
+                    savedCommitted <- nextCommitted;
+                    resetBranchErr(ctxCell, nextCommitted);
+                    lhs <- combine(@lhs, info.op, rhs)
+                }
+            },
+        }
+    };
+    @lhs
+}
+
+/// Direct-style dynamic Pratt expression parser starting at `minPrec` (for unary prefix operators).
+pub def (Cursor s snap) => prattPrec(
+    minPrec: Int,
+    prefix: () -> a / {Parse s | e},
+    postfixStep: a -> Option a / {Parse s | e},
+    infixOp: () -> InfixInfo op / {Parse s | e},
+    combine: (a, op, a) -> a / e
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let lhs0 = match prefix() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    let lhs0Committed = ctxIsCommitted(ctxCell);
+    let lhs = prattPostfixDirectLoop(s, ctxCell, postfixStep, lhs0Committed, lhs0);
+    let lhsCommitted = lhs0Committed || ctxIsCommitted(ctxCell);
+    prattInfixDirectLoop(s, ctxCell, minPrec, prefix, postfixStep, infixOp, combine, lhsCommitted, lhs)
+}
+
+/// Full direct-style Pratt expression parser (prefix + postfix chains + dynamic infix precedence).
+pub def (Cursor s snap) => pratt(
+    prefix: () -> a / {Parse s | e},
+    postfixStep: a -> Option a / {Parse s | e},
+    infixOp: () -> InfixInfo op / {Parse s | e},
+    combine: (a, op, a) -> a / e
+): a / {Parse s | e} =
+    prattPrec(1, prefix, postfixStep, infixOp, combine)
+
+/// Direct-style Pratt expression parser for prefix + dynamic infix operators (without postfix step).
+pub def (Cursor s snap) => prattInfix(
+    prefix: () -> a / {Parse s | e},
+    infixOp: () -> InfixInfo op / {Parse s | e},
+    combine: (a, op, a) -> a / e
+): a / {Parse s | e} =
+    prattPrec(1, prefix, (_: a) -> None, infixOp, combine)
+
+/// Direct-style postfix chain `primary postfixStep*`.
+pub def (Cursor s snap) => prattPostfix(
+    primary: () -> a / {Parse s | e},
+    postfixStep: a -> Option a / {Parse s | e}
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    let ctxCell = curCtx(s);
+    let base = match primary() {
+        v -> v,
+        effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+    };
+    prattPostfixDirectLoop(s, ctxCell, postfixStep, ctxIsCommitted(ctxCell), base)
+}
+
+// ============================================================================
+// Multi-Error Synchronization (`recover`)
+// ============================================================================
+
+/// Run `body`; on failure, record a `ParseError` into the cursor's diagnostic log, synchronize
+/// forward via a `while` loop until `atEnd()` or `syncUntil()` succeeds, and return `fallback(errSpan)`.
+pub def (Cursor s snap) => recover(
+    body: () -> a / {Parse s | e},
+    syncUntil: () -> sync / {Parse s | e},
+    fallback: Span -> a / e
+): a / {Parse s | e} = {
+    let s = ParseCursor.cursor();
+    if (curAtEnd(s)) {
+        let ctxCell = curCtx(s);
+        match body() {
+            v -> v,
+            effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
+        }
+    } else {
+        let entrySnap = curSave(s);
+        let startOff = curOffset(s);
+        match body() {
+            v -> v,
+            effect ParseAbort.abort(err) -> {
+                let ctxCell = curCtx(s);
+                let _ = ensureErrRecorded(ctxCell, err);
+                let diag = finishErrorFor(s);
+                ctxRecordRecoveredError(ctxCell, diag);
+                let syncing = cell true;
+                while (@syncing && !curAtEnd(s)) {
+                    let snap = curSave(s);
+                    let savedCtx = @ctxCell;
+                    ctxSetCommitted(ctxCell, false);
+                    let settled = cell false;
+                    defer {
+                        if (!@settled) restoreSavedCtxClean(ctxCell, savedCtx)
+                    };
+                    let synced = match syncUntil() {
+                        _ -> {
+                            settled <- true;
+                            restoreSavedCtxClean(ctxCell, savedCtx);
+                            true
+                        },
+                        effect ParseAbort.abort(_) -> {
+                            settled <- true;
+                            curRestore(s, snap);
+                            restoreSavedCtxClean(ctxCell, savedCtx);
+                            curAdvanceOne(s);
+                            false
+                        },
+                    };
+                    if (synced) syncing <- false
+                };
+                if (!curMoved(s, entrySnap) && !curAtEnd(s)) {
+                    curAdvanceOne(s)
+                };
+                fallback(spanFrom(startOff))
+            },
+        }
+    }
+}
+
+// ============================================================================
+// Zero-Closure Direct-Style Byte Scanners (`ByteCursor`)
+// ============================================================================
+
+/// Consume exact byte `b`, or abort expecting `expected`.
+pub def eatByte(b: Int, expected: String): Void / ByteParse =
+    liftResult(byteEatByte(ParseCursor.cursor(), b, expected))
+
+/// Consume exact byte `b`, or abort expecting `expected` with `hint`.
+pub def expectByte(b: Int, expected: String, hint: String): Void / ByteParse =
+    liftResult(byteExpectByte(ParseCursor.cursor(), b, expected, hint))
+
+/// Consume exact `Char` `c`, or abort.
+pub def eatChar(c: Char): Void / ByteParse =
+    liftResult(byteEatChar(ParseCursor.cursor(), c))
+
+/// Consume exact `Char` `c`, or abort with `hint`.
+pub def expectChar(c: Char, hint: String): Void / ByteParse =
+    liftResult(byteExpectChar(ParseCursor.cursor(), c, hint))
+
+/// Consume exact string literal `lit` (zero allocation).
+pub def eatTag(lit: String): Void / ByteParse =
+    liftResult(byteEatTag(ParseCursor.cursor(), lit))
+
+/// Consume exact string literal `lit` + trailing ASCII whitespace (zero allocation).
+pub def eatSymbol(lit: String): Void / ByteParse =
+    liftResult(byteEatSymbol(ParseCursor.cursor(), lit))
+
+/// Consume exact string literal `lit` + trailing ASCII whitespace, attaching `hint` on mismatch.
+pub def expectSymbol(lit: String, hint: String): Void / ByteParse =
+    liftResult(byteExpectSymbol(ParseCursor.cursor(), lit, hint))
+
+/// Match a single byte satisfying `pred`.
+pub def satisfyByte(pred: Int -> Bool / e, expected: String): Int / {ByteParse | e} = {
+    let s = ParseCursor.cursor();
+    let i = bytePos(s);
+    if (i < byteLen(s)) {
+        let b = strByteAt(byteSrc(s), i);
+        if (pred(b)) {
+            byteSetPos(s, i + 1);
+            b
+        } else fail(expected)
+    } else fail(expected)
+}
+
+/// Match a single ASCII/byte `Char` satisfying `pred`.
+pub def satisfy(pred: Char -> Bool / e, expected: String): Char / {ByteParse | e} = {
+    let s = ParseCursor.cursor();
+    let i = bytePos(s);
+    if (i < byteLen(s)) {
+        let c = intToChar(strByteAt(byteSrc(s), i));
+        if (pred(c)) {
+            byteSetPos(s, i + 1);
+            c
+        } else fail(expected)
+    } else fail(expected)
+}
+
+/// Match a single byte in the inclusive range `[lo, hi]`.
+pub def byteRange(lo: Int, hi: Int, expected: String): Int / ByteParse = {
+    let s = ParseCursor.cursor();
+    let i = bytePos(s);
+    if (i < byteLen(s)) {
+        let b = strByteAt(byteSrc(s), i);
+        if (b >= lo && b <= hi) {
+            byteSetPos(s, i + 1);
+            b
+        } else fail(expected)
+    } else fail(expected)
+}
+
+/// Match exact byte `b` and return `b`.
+pub def byte(b: Int): Int / ByteParse = {
+    eatByte(b, byteLabel(b));
+    b
+}
+
+/// Match exact `Char` `c` and return `c`.
+pub def char(c: Char): Char / ByteParse = {
+    eatChar(c);
+    c
+}
+
+/// Match exact string literal `lit` and return `lit`.
+pub def tag(lit: String): String / ByteParse = {
+    eatTag(lit);
+    lit
+}
+
+/// Match `lit` + trailing ASCII whitespace and return `lit`.
+pub def symbol(lit: String): String / ByteParse = {
+    eatSymbol(lit);
+    lit
+}
+
+/// Consume exactly `n` bytes and return them as an O(1) slice.
+pub def takeN(n: Int): String / ByteParse =
+    liftResult(byteTakeN(ParseCursor.cursor(), n))
+
+/// Run `body` and return the exact zero-copy input slice it consumed.
+pub def recognize(body: () -> a / {ByteParse | e}): String / {ByteParse | e} = {
+    let s = ParseCursor.cursor();
+    let start = bytePos(s);
+    let _ = body();
+    strSlice(byteSrc(s), start, bytePos(s))
+}
+
+/// Consume zero or more bytes satisfying `pred` and return an O(1) slice (pure L1).
+pub def takeWhile(pred: Int -> Bool): String / ParseCursor ByteCursor =
+    byteTakeWhile(ParseCursor.cursor(), pred)
+
+/// Consume one or more bytes satisfying `pred` and return an O(1) slice.
+pub def takeWhile1(pred: Int -> Bool, expected: String): String / ByteParse =
+    liftResult(byteTakeWhile1(ParseCursor.cursor(), pred, expected))
+
+/// Skip zero or more bytes satisfying `pred` (pure L1, zero allocation).
+pub def skipWhile(pred: Int -> Bool): Void / ParseCursor ByteCursor =
+    byteSkipWhile(ParseCursor.cursor(), pred)
+
+/// Skip one or more bytes satisfying `pred` (zero allocation).
+pub def skipWhile1(pred: Int -> Bool, expected: String): Void / ByteParse =
+    liftResult(byteSkipWhile1(ParseCursor.cursor(), pred, expected))
+
+/// Consume bytes until `stop` byte (not consumed) or EOF (32B/iter SIMD, pure L1).
+pub def takeUntilByte(stop: Int): String / ParseCursor ByteCursor =
+    byteTakeUntilByte(ParseCursor.cursor(), stop)
+
+/// Skip bytes until `stop` byte (not consumed) or EOF (32B/iter SIMD, pure L1).
+pub def skipUntilByte(stop: Int): Void / ParseCursor ByteCursor =
+    byteSkipUntilByte(ParseCursor.cursor(), stop)
+
+/// Skip ASCII whitespace using SIMD fast path (pure L1, zero allocation).
+pub def skipSpaces(): Void / ParseCursor ByteCursor =
+    skipSpacesRaw(ParseCursor.cursor())
+
+/// Skip one or more ASCII whitespace bytes using SIMD fast path.
+pub def skipSpaces1(): Void / ByteParse =
+    liftResult(byteSkipSpaces1(ParseCursor.cursor()))
+
+/// Skip horizontal ASCII whitespace (`' '` and `'\t'`, pure L1).
+pub def skipHorizontalSpaces(): Void / ParseCursor ByteCursor = {
+    let _ = byteSkipHorizontalSpaces(ParseCursor.cursor());
+    ()
+}
+
+/// Skip ASCII whitespace and optional line comments, updating `hadNewline()` (pure L1).
+pub def skipTrivia(lineCommentPrefix: String): Void / ParseCursor ByteCursor =
+    byteSkipTrivia(ParseCursor.cursor(), lineCommentPrefix)
+
+/// Run `body` and consume trailing ASCII whitespace.
+pub def lex(body: () -> a / {ByteParse | e}): a / {ByteParse | e} = {
+    let v = body();
+    skipSpacesRaw(ParseCursor.cursor());
+    v
+}
+
+/// Run `body` and skip trailing whitespace + `lineCommentPrefix` comments, updating `hadNewline()`.
+pub def lexTrivia(lineCommentPrefix: String, body: () -> a / {ByteParse | e}): a / {ByteParse | e} = {
+    let v = body();
+    byteSkipTrivia(ParseCursor.cursor(), lineCommentPrefix);
+    v
+}
+
+/// SIMD-accelerated ASCII identifier scanner (`[A-Za-z_][A-Za-z0-9_]*`).
+pub def ident(): String / ByteParse =
+    liftResult(byteIdent(ParseCursor.cursor()))
+
+/// Zero-copy `Span` variant of `ident()`.
+pub def identSpan(): Span / ByteParse =
+    liftResult(byteIdentSpan(ParseCursor.cursor()))
+
+/// Fast unsigned decimal `Int` scanner.
+pub def uint(): Int / ByteParse =
+    liftResult(byteUint(ParseCursor.cursor()))
+
+/// Fast signed decimal `Int` scanner.
+pub def decInt(): Int / ByteParse =
+    liftResult(byteDecInt(ParseCursor.cursor()))
+
+/// Fast signed decimal 64-bit `Int` scanner.
+pub def decInt64(): Int64 / ByteParse =
+    liftResult(byteDecInt64(ParseCursor.cursor()))
+
+/// Fast hexadecimal unsigned `Int` scanner.
+pub def hexInt(): Int / ByteParse =
+    liftResult(byteHexInt(ParseCursor.cursor()))
+
+/// Fast Clinger IEEE-754 floating-point literal scanner.
+pub def floatLit(): Float / ByteParse =
+    liftResult(byteFloatLit(ParseCursor.cursor()))
+
+/// Fast SIMD RFC 8259 double-quoted string scanner.
+pub def quotedString(): String / ByteParse =
+    liftResult(byteQuotedString(ParseCursor.cursor()))
+
+/// Zero-copy `Span` variant of `quotedString()`.
+pub def quotedStringSpan(): Span / ByteParse =
+    liftResult(byteQuotedStringSpan(ParseCursor.cursor()))
+
+/// Consume zero or more bytes in `bs` at 32B/iter via SIMD LUTs (pure L1).
+pub def takeWhileByteSet(bs: SimdByteSet): String / ParseCursor ByteCursor =
+    byteTakeWhileByteSet(ParseCursor.cursor(), bs)
+
+/// Consume one or more bytes in `bs` at 32B/iter via SIMD LUTs.
+pub def takeWhile1ByteSet(bs: SimdByteSet, expected: String): String / ByteParse =
+    liftResult(byteTakeWhile1ByteSet(ParseCursor.cursor(), bs, expected))
+
+/// Skip zero or more bytes in `bs` at 32B/iter via SIMD LUTs (pure L1).
+pub def skipWhileByteSet(bs: SimdByteSet): Void / ParseCursor ByteCursor =
+    byteSkipWhileByteSet(ParseCursor.cursor(), bs)
+
+/// Skip one or more bytes in `bs` at 32B/iter via SIMD LUTs.
+pub def skipWhile1ByteSet(bs: SimdByteSet, expected: String): Void / ByteParse =
+    liftResult(byteSkipWhile1ByteSet(ParseCursor.cursor(), bs, expected))
+
+/// Consume bytes until any byte in `bs` (not consumed) or EOF at 32B/iter via SIMD LUTs (pure L1).
+pub def takeUntilByteSet(bs: SimdByteSet): String / ParseCursor ByteCursor =
+    byteTakeUntilByteSet(ParseCursor.cursor(), bs)
+
+/// Skip bytes until any byte in `bs` (not consumed) or EOF at 32B/iter via SIMD LUTs (pure L1).
+pub def skipUntilByteSet(bs: SimdByteSet): Void / ParseCursor ByteCursor =
+    byteSkipUntilByteSet(ParseCursor.cursor(), bs)
+
+// ============================================================================
+// Zero-Closure Direct-Style Token Primitives (`TokCursor t`)
+// ============================================================================
+
+/// Peek the next `TokEntry t` without consuming it (pure L1).
+pub def peekTok(): Option (TokEntry t) / ParseCursor (TokCursor t) =
+    corePeekTok(ParseCursor.cursor())
+
+/// Peek the kind `t` of the next token without consuming it (pure L1).
+pub def peekTokKind(): Option t / ParseCursor (TokCursor t) =
+    corePeekTokKind(ParseCursor.cursor())
+
+/// Return `true` iff the next token exists and equals `target` (pure L1).
+pub def (Eq t) => atTok(target: t): Bool / ParseCursor (TokCursor t) =
+    coreAtTok(ParseCursor.cursor(), target)
+
+/// Return `true` iff the next token exists and its kind satisfies `pred` (pure L1).
+pub def atTokIf(pred: t -> Bool / e): Bool / {ParseCursor (TokCursor t) | e} =
+    match corePeekTok(ParseCursor.cursor()) {
+        Some(entry) -> pred(entry.kind),
+        None -> false,
+    }
+
+/// Arbitrary `k`-token lookahead (`k == 0` is `peekTok()`, pure L1).
+pub def peekNthTok(k: Int): Option (TokEntry t) / ParseCursor (TokCursor t) =
+    corePeekNthTok(ParseCursor.cursor(), k)
+
+/// Push a synthetic/split token onto the front of the active `TokCursor t` (snapshot-safe, pure L1).
+pub def pushToken(entry: TokEntry t): Void / ParseCursor (TokCursor t) =
+    corePushToken(ParseCursor.cursor(), entry)
+
+/// Consume and return the next `TokEntry t`, or abort at EOF.
+pub def bumpTok(): TokEntry t / TokParse t =
+    liftResult(coreBumpTok(ParseCursor.cursor()))
+
+/// Succeed iff the token stream is at EOF.
+pub def tokEof(): Void / TokParse t =
+    liftResult(coreTokEof(ParseCursor.cursor()))
+
+/// Consume an exact token `target` and return its `Span`.
+pub def (Eq t) => eatTok(target: t): Span / TokParse t =
+    liftResult(coreEatTok(ParseCursor.cursor(), target))
+
+/// Consume an exact token `target`, attaching `hint` on mismatch, and return its `Span`.
+pub def (Eq t) => expectTok(target: t, hint: String): Span / TokParse t =
+    liftResult(coreExpectTok(ParseCursor.cursor(), target, hint))
+
+/// Consume the next token if `pred(entry.kind)` holds.
+pub def eatTokIf(pred: t -> Bool / e, expected: String): TokEntry t / {TokParse t | e} = {
+    let s = ParseCursor.cursor();
+    match corePeekTok(s) {
+        Some(entry) ->
+            if (pred(entry.kind)) liftResult(coreBumpTok(s))
+            else failAt(entry.span.start, expected, ""),
+        None -> failAt(tokEofOffset(s), expected, ""),
+    }
+}
+
+/// Consume the next token if `pred(entry.kind)` holds, attaching `hint` on mismatch.
+pub def expectTokIf(pred: t -> Bool / e, expected: String, hint: String): TokEntry t / {TokParse t | e} = {
+    let s = ParseCursor.cursor();
+    match corePeekTok(s) {
+        Some(entry) ->
+            if (pred(entry.kind)) liftResult(coreBumpTok(s))
+            else failAt(entry.span.start, expected, hint),
+        None -> failAt(tokEofOffset(s), expected, hint),
+    }
+}
+
+/// Match and extract payload from the next token via `extract`, returning `(span, value)`.
+pub def matchTok(extract: t -> Option a / e, expected: String): (Span, a) / {TokParse t | e} = {
+    let s = ParseCursor.cursor();
+    match corePeekTok(s) {
+        Some(entry) -> match extract(entry.kind) {
+            Some(v) -> {
+                let _ = liftResult(coreBumpTok(s));
+                (entry.span, v)
+            },
+            None -> failAt(entry.span.start, expected, ""),
+        },
+        None -> failAt(tokEofOffset(s), expected, ""),
+    }
+}
+
+/// Match and extract payload from the next token via `extract`, attaching `hint` on mismatch.
+pub def expectMatchTok(
+    extract: t -> Option a / e,
+    expected: String,
+    hint: String
+): (Span, a) / {TokParse t | e} = {
+    let s = ParseCursor.cursor();
+    match corePeekTok(s) {
+        Some(entry) -> match extract(entry.kind) {
+            Some(v) -> {
+                let _ = liftResult(coreBumpTok(s));
+                (entry.span, v)
+            },
+            None -> failAt(entry.span.start, expected, hint),
+        },
+        None -> failAt(tokEofOffset(s), expected, hint),
+    }
+}

@@ -1,9 +1,8 @@
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.vec.{Vec, vecLen, vecGetOr}
-use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
-use std.str.{intToStr, i64ToStr, floatToStr, strContains, parseInt64, parseFloat}
-use std.char.{isDigitByte, isIdentStartByte}
+use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
+use std.str.{intToStr, i64ToStr, floatToStr, strContains, parseInt64, parseFloat, isDigitByte, isIdentStartByte}
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
 use parsec.{
     Cursor, Parser, ByteParser, TokParser, ByteCursor, TokEntry, TokSnap, TokCursor,
@@ -103,17 +102,17 @@ data SExpr {
 def renderSExpr(e: SExpr): String = match e {
     SAtom(a) -> a,
     SList(xs) -> {
-        let buf = bufNew();
-        bufPushStr(buf, "(");
+        let buf = bytesNew();
+        bytesPushStr(buf, "(");
         let i = cellNew(0);
         while (cellGet(i) < vecLen(xs)) {
             let idx = cellGet(i);
-            if (idx > 0) bufPushStr(buf, " ") else ();
-            bufPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
+            if (idx > 0) bytesPushStr(buf, " ") else ();
+            bytesPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
             cellSet(i, idx + 1)
         };
-        bufPushStr(buf, ")");
-        bufToString(buf)
+        bytesPushStr(buf, ")");
+        bytesToString(buf)
     },
 }
 
@@ -353,18 +352,18 @@ def renderType(ty: MiniType): String = match ty {
     TyApp(name, args) ->
         if (vecLen(args) == 0) name
         else {
-            let buf = bufNew();
-            bufPushStr(buf, name);
-            bufPushStr(buf, "<");
+            let buf = bytesNew();
+            bytesPushStr(buf, name);
+            bytesPushStr(buf, "<");
             let i = cellNew(0);
             while (cellGet(i) < vecLen(args)) {
                 let idx = cellGet(i);
-                if (idx > 0) bufPushStr(buf, ",") else ();
-                bufPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
+                if (idx > 0) bytesPushStr(buf, ",") else ();
+                bytesPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
                 cellSet(i, idx + 1)
             };
-            bufPushStr(buf, ">");
-            bufToString(buf)
+            bytesPushStr(buf, ">");
+            bytesToString(buf)
         },
 }
 
@@ -372,35 +371,35 @@ def renderExpr(e: MiniExpr): String = match e {
     ExVar(_, s) -> s,
     ExInt(_, n) -> intToStr(n),
     ExTypeCall(_, ty, args) -> {
-        let buf = bufNew();
-        bufPushStr(buf, renderType(ty));
-        bufPushStr(buf, "(");
+        let buf = bytesNew();
+        bytesPushStr(buf, renderType(ty));
+        bytesPushStr(buf, "(");
         let i = cellNew(0);
         while (cellGet(i) < vecLen(args)) {
             let idx = cellGet(i);
-            if (idx > 0) bufPushStr(buf, ",") else ();
-            bufPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+            if (idx > 0) bytesPushStr(buf, ",") else ();
+            bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
             cellSet(i, idx + 1)
         };
-        bufPushStr(buf, ")");
-        bufToString(buf)
+        bytesPushStr(buf, ")");
+        bytesToString(buf)
     },
     ExUnary(_, op, x) -> "(" + op + renderExpr(x) + ")",
     ExField(_, x, f) -> "(" + renderExpr(x) + "." + f + ")",
     ExTry(_, x) -> "(" + renderExpr(x) + "?)",
     ExCall(_, fn, args) -> {
-        let buf = bufNew();
-        bufPushStr(buf, "call(");
-        bufPushStr(buf, renderExpr(fn));
+        let buf = bytesNew();
+        bytesPushStr(buf, "call(");
+        bytesPushStr(buf, renderExpr(fn));
         let i = cellNew(0);
         while (cellGet(i) < vecLen(args)) {
             let idx = cellGet(i);
-            bufPushStr(buf, ",");
-            bufPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+            bytesPushStr(buf, ",");
+            bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
             cellSet(i, idx + 1)
         };
-        bufPushStr(buf, ")");
-        bufToString(buf)
+        bytesPushStr(buf, ")");
+        bytesToString(buf)
     },
     ExBin(_, op, l, r) -> "(" + renderExpr(l) + " " + op + " " + renderExpr(r) + ")",
     ExMatch(_, scrut, arms) -> "match(" + renderExpr(scrut) + ":" + intToStr(vecLen(arms)) + ")",
@@ -1177,13 +1176,13 @@ def main(): Void = {
     assertEqStr("ctx_errExpected_untouched", "identifier:10", spanDiagState.errExpected + ":" + intToStr(strLen(spanDiagState.errExpected)));
     assertEqStr("ctx_furthestExpected_untouched", "identifier:10", spanDiagState.furthestExpected + ":" + intToStr(strLen(spanDiagState.furthestExpected)));
 
-    let rawCtrlBuf = bufNew();
-    bufPushByte(rawCtrlBuf, 31);
-    bufPushByte(rawCtrlBuf, 29);
-    bufPushStr(rawCtrlBuf, "2");
-    bufPushByte(rawCtrlBuf, 31);
-    bufPushStr(rawCtrlBuf, "identifier");
-    let rawCtrlLabel = bufToString(rawCtrlBuf);
+    let rawCtrlBuf = bytesNew();
+    bytesPushByte(rawCtrlBuf, 31);
+    bytesPushByte(rawCtrlBuf, 29);
+    bytesPushStr(rawCtrlBuf, "2");
+    bytesPushByte(rawCtrlBuf, 31);
+    bytesPushStr(rawCtrlBuf, "identifier");
+    let rawCtrlLabel = bytesToString(rawCtrlBuf);
     let plainFailCur = newByteCursor("word", "f", 1);
     let _: Result Int ParseFail = fail(rawCtrlLabel)(plainFailCur);
     let plainFailErr = finishErrorFor(plainFailCur);
@@ -1620,13 +1619,13 @@ def runContractBoundaryChecks(): Void = {
 }
 
 def repeatByteStr(b: Int, n: Int): String = {
-    let buf = bufNew();
+    let buf = bytesNew();
     let k = cellNew(0);
     while (cellGet(k) < n) {
-        bufPushByte(buf, b);
+        bytesPushByte(buf, b);
         cellSet(k, cellGet(k) + 1)
     };
-    bufToString(buf)
+    bytesToString(buf)
 }
 
 def runLargeDevRegressionChecks(): Void = {
@@ -1652,14 +1651,14 @@ def runLargeDevRegressionChecks(): Void = {
 
     // 2000 lines * 51 bytes = 102000 bytes before error at line 2001, col 1
     let line51 = repeatByteStr(120, 50) + "\n";
-    let linesBuf = bufNew();
+    let linesBuf = bytesNew();
     let ln = cellNew(0);
     while (cellGet(ln) < 2000) {
-        bufPushStr(linesBuf, line51);
+        bytesPushStr(linesBuf, line51);
         cellSet(ln, cellGet(ln) + 1)
     };
-    bufPushByte(linesBuf, 33);
-    let errDoc100k = bufToString(linesBuf);
+    bytesPushByte(linesBuf, 33);
+    let errDoc100k = bytesToString(linesBuf);
     assertEqStr(
         "large_dev_finishErrorFor_100k",
         "2001:1:102000:'z'",

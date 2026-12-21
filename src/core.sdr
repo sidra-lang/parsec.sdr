@@ -4,9 +4,8 @@ use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.listLen
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecGetOr}
-use std.buf.{StringBuf, bufNew, bufPushByte, bufPushStr, bufToString}
-use std.str.intToStr
-use std.char.{isDigitByte, isIdentStartByte}
+use std.bytes.{Bytes, bytesNew, bytesPushByte, bytesPushStr, bytesToString}
+use std.str.{intToStr, isDigitByte, isIdentStartByte}
 
 // ============================================================================
 // Core Types: Span, Spanned, ParseFail, ParseError, CursorCtx, Cursor, Parser
@@ -365,7 +364,7 @@ pub verified def curFailSpan(
 ): Result a ParseFail =
     ctxFailSpan(curCtx(s), startOff, endOff, expected, hint)
 
-verified def resetBranchErr(ctxCell: Cell CursorCtx, committedFlag: Bool): Void = {
+pub verified def resetBranchErr(ctxCell: Cell CursorCtx, committedFlag: Bool): Void = {
     let m = cellGet(ctxCell);
     let (errEnd, furthestEnd, diagsRev) = auxParts(m.aux);
     if (m.committed != committedFlag || m.errPos >= 0 || errEnd >= 0) {
@@ -385,7 +384,7 @@ verified def resetBranchErr(ctxCell: Cell CursorCtx, committedFlag: Bool): Void 
     } else ()
 }
 
-verified def restoreSavedCtxClean(ctxCell: Cell CursorCtx, savedCtx: CursorCtx): Void = {
+pub verified def restoreSavedCtxClean(ctxCell: Cell CursorCtx, savedCtx: CursorCtx): Void = {
     let (savedErrEnd, savedFurthestEnd, savedDiags) = auxParts(savedCtx.aux);
     if (savedCtx.errPos < 0 && savedErrEnd < 0) {
         cellSet(ctxCell, savedCtx)
@@ -406,7 +405,7 @@ verified def restoreSavedCtxClean(ctxCell: Cell CursorCtx, savedCtx: CursorCtx):
     }
 }
 
-verified def ensureErrRecorded(ctxCell: Cell CursorCtx, fail: ParseFail): ParseFail = {
+pub verified def ensureErrRecorded(ctxCell: Cell CursorCtx, fail: ParseFail): ParseFail = {
     let ParseFail(rawOff) = fail;
     let off = if (rawOff < 0) 0 else rawOff;
     let m = cellGet(ctxCell);
@@ -433,7 +432,7 @@ verified def ensureErrRecorded(ctxCell: Cell CursorCtx, fail: ParseFail): ParseF
     }
 }
 
-verified def swallowBranchFail(ctxCell: Cell CursorCtx, fail: ParseFail, committedFlag: Bool): Void = {
+pub verified def swallowBranchFail(ctxCell: Cell CursorCtx, fail: ParseFail, committedFlag: Bool): Void = {
     let ParseFail(rawOff) = fail;
     let off = if (rawOff < 0) 0 else rawOff;
     let m = cellGet(ctxCell);
@@ -458,22 +457,28 @@ verified def swallowBranchFail(ctxCell: Cell CursorCtx, fail: ParseFail, committ
     } else ()
 }
 
-verified def runScopedOverride(
-    s: s,
-    p: Parser s a,
-    overrideExp: Bool,
-    newExp: String,
-    overrideHint: Bool,
-    newHint: String
-): Result a ParseFail = {
-    let entryOff = curOffset(s);
-    let ctxCell = curCtx(s);
+/// Saved outer furthest-error snapshot for scoped diagnostic overrides (`label` / `withHint` / `expect`).
+pub data ScopedOverrideState {
+    ScopedOverrideState {
+        entryOff: Int,
+        oPos: Int,
+        oEnd: Int,
+        oExp: String,
+        oHint: String,
+    },
+}
+
+/// Begin a scoped diagnostic override on `ctxCell` at `entryOff`, saving and clearing inner furthest-error state.
+pub verified def scopedOverrideEnter(ctxCell: Cell CursorCtx, entryOff: Int): ScopedOverrideState = {
     let outer = cellGet(ctxCell);
     let (_, outerFurthestEnd, outerDiags) = auxParts(outer.aux);
-    let oPos = outer.furthestPos;
-    let oExp = outer.furthestExpected;
-    let oHint = outer.furthestHint;
-    let oEnd = outerFurthestEnd;
+    let st = ScopedOverrideState {
+        entryOff: entryOff,
+        oPos: outer.furthestPos,
+        oEnd: outerFurthestEnd,
+        oExp: outer.furthestExpected,
+        oHint: outer.furthestHint,
+    };
     cellSet(ctxCell, CursorCtx {
         fileId: outer.fileId,
         committed: outer.committed,
@@ -487,72 +492,101 @@ verified def runScopedOverride(
         furthestHint: "",
         aux: makeAux(-1, -1, outerDiags),
     });
+    st
+}
+
+/// Merge inner furthest-error state back into `ctxCell` when a scoped override body succeeds.
+pub verified def scopedOverrideFinishOk(ctxCell: Cell CursorCtx, st: ScopedOverrideState): Void = {
+    let inner = cellGet(ctxCell);
+    let (_, innerFurthestEnd, innerDiags) = auxParts(inner.aux);
+    let innerWins = candidateBeats(inner.furthestPos, inner.furthestHint, innerFurthestEnd, st.oPos, st.oHint, st.oEnd);
+    let fPos = if (innerWins) inner.furthestPos else st.oPos;
+    let fExp = if (innerWins) inner.furthestExpected else st.oExp;
+    let fHint = if (innerWins) inner.furthestHint else st.oHint;
+    let fEnd = if (innerWins) innerFurthestEnd else st.oEnd;
+    cellSet(ctxCell, CursorCtx {
+        fileId: inner.fileId,
+        committed: inner.committed,
+        nl: inner.nl,
+        errPos: -1,
+        furthestPos: fPos,
+        sourceName: inner.sourceName,
+        errExpected: "valid input",
+        errHint: "",
+        furthestExpected: fExp,
+        furthestHint: fHint,
+        aux: makeAux(-1, fEnd, innerDiags),
+    })
+}
+
+/// Apply entry-offset `expected`/`hint` overrides and merge furthest-error state on failure.
+pub verified def scopedOverrideFinishErr(
+    ctxCell: Cell CursorCtx,
+    st: ScopedOverrideState,
+    e: ParseFail,
+    overrideExp: Bool,
+    newExp: String,
+    overrideHint: Bool,
+    newHint: String
+): ParseFail = {
+    let ParseFail(rawFailOff) = e;
+    let failOff = if (rawFailOff < 0) 0 else rawFailOff;
+    let inner = cellGet(ctxCell);
+    let (innerErrEnd, innerFurthestEnd, innerDiags) = auxParts(inner.aux);
+    let innerHasErr = inner.errPos >= 0 && rawFailOff == inner.errPos;
+    let effErrPos = if (innerHasErr) inner.errPos else failOff;
+    let effErrExp0 = if (innerHasErr) inner.errExpected else "valid input";
+    let effErrHint0 = if (innerHasErr) inner.errHint else "";
+    let effErrEnd = if (innerHasErr) innerErrEnd else -1;
+    let errAtEntry = effErrPos == st.entryOff;
+    let resErrExp = if (errAtEntry && overrideExp) newExp else effErrExp0;
+    let resErrHint = if (errAtEntry && overrideHint) newHint else effErrHint0;
+    let useEffForF =
+        if (innerHasErr) inner.furthestPos < 0
+        else candidateBeats(effErrPos, effErrHint0, effErrEnd, inner.furthestPos, inner.furthestHint, innerFurthestEnd);
+    let iPos = if (useEffForF) effErrPos else inner.furthestPos;
+    let iExp0 = if (useEffForF) effErrExp0 else inner.furthestExpected;
+    let iHint0 = if (useEffForF) effErrHint0 else inner.furthestHint;
+    let iEnd = if (useEffForF) effErrEnd else innerFurthestEnd;
+    let wExp = if (iPos == st.entryOff && overrideExp) newExp else iExp0;
+    let wHint = if (iPos == st.entryOff && overrideHint) newHint else iHint0;
+    let innerWins = candidateBeats(iPos, wHint, iEnd, st.oPos, st.oHint, st.oEnd);
+    let fPos = if (innerWins) iPos else st.oPos;
+    let fExp = if (innerWins) wExp else st.oExp;
+    let fHint = if (innerWins) wHint else st.oHint;
+    let fEnd = if (innerWins) iEnd else st.oEnd;
+    cellSet(ctxCell, CursorCtx {
+        fileId: inner.fileId,
+        committed: inner.committed,
+        nl: inner.nl,
+        errPos: effErrPos,
+        furthestPos: fPos,
+        sourceName: inner.sourceName,
+        errExpected: resErrExp,
+        errHint: resErrHint,
+        furthestExpected: fExp,
+        furthestHint: fHint,
+        aux: makeAux(effErrEnd, fEnd, innerDiags),
+    });
+    ParseFail(effErrPos)
+}
+
+verified def runScopedOverride(
+    s: s,
+    p: Parser s a,
+    overrideExp: Bool,
+    newExp: String,
+    overrideHint: Bool,
+    newHint: String
+): Result a ParseFail = {
+    let ctxCell = curCtx(s);
+    let st = scopedOverrideEnter(ctxCell, curOffset(s));
     match p(s) {
         Ok(v) -> {
-            let inner = cellGet(ctxCell);
-            let (_, innerFurthestEnd, innerDiags) = auxParts(inner.aux);
-            let innerWins = candidateBeats(inner.furthestPos, inner.furthestHint, innerFurthestEnd, oPos, oHint, oEnd);
-            let fPos = if (innerWins) inner.furthestPos else oPos;
-            let fExp = if (innerWins) inner.furthestExpected else oExp;
-            let fHint = if (innerWins) inner.furthestHint else oHint;
-            let fEnd = if (innerWins) innerFurthestEnd else oEnd;
-            cellSet(ctxCell, CursorCtx {
-                fileId: inner.fileId,
-                committed: inner.committed,
-                nl: inner.nl,
-                errPos: -1,
-                furthestPos: fPos,
-                sourceName: inner.sourceName,
-                errExpected: "valid input",
-                errHint: "",
-                furthestExpected: fExp,
-                furthestHint: fHint,
-                aux: makeAux(-1, fEnd, innerDiags),
-            });
+            scopedOverrideFinishOk(ctxCell, st);
             Ok(v)
         },
-        Err(e) -> {
-            let ParseFail(rawFailOff) = e;
-            let failOff = if (rawFailOff < 0) 0 else rawFailOff;
-            let inner = cellGet(ctxCell);
-            let (innerErrEnd, innerFurthestEnd, innerDiags) = auxParts(inner.aux);
-            let innerHasErr = inner.errPos >= 0 && rawFailOff == inner.errPos;
-            let effErrPos = if (innerHasErr) inner.errPos else failOff;
-            let effErrExp0 = if (innerHasErr) inner.errExpected else "valid input";
-            let effErrHint0 = if (innerHasErr) inner.errHint else "";
-            let effErrEnd = if (innerHasErr) innerErrEnd else -1;
-            let errAtEntry = effErrPos == entryOff;
-            let resErrExp = if (errAtEntry && overrideExp) newExp else effErrExp0;
-            let resErrHint = if (errAtEntry && overrideHint) newHint else effErrHint0;
-            let useEffForF =
-                if (innerHasErr) inner.furthestPos < 0
-                else candidateBeats(effErrPos, effErrHint0, effErrEnd, inner.furthestPos, inner.furthestHint, innerFurthestEnd);
-            let iPos = if (useEffForF) effErrPos else inner.furthestPos;
-            let iExp0 = if (useEffForF) effErrExp0 else inner.furthestExpected;
-            let iHint0 = if (useEffForF) effErrHint0 else inner.furthestHint;
-            let iEnd = if (useEffForF) effErrEnd else innerFurthestEnd;
-            let wExp = if (iPos == entryOff && overrideExp) newExp else iExp0;
-            let wHint = if (iPos == entryOff && overrideHint) newHint else iHint0;
-            let innerWins = candidateBeats(iPos, wHint, iEnd, oPos, oHint, oEnd);
-            let fPos = if (innerWins) iPos else oPos;
-            let fExp = if (innerWins) wExp else oExp;
-            let fHint = if (innerWins) wHint else oHint;
-            let fEnd = if (innerWins) iEnd else oEnd;
-            cellSet(ctxCell, CursorCtx {
-                fileId: inner.fileId,
-                committed: inner.committed,
-                nl: inner.nl,
-                errPos: effErrPos,
-                furthestPos: fPos,
-                sourceName: inner.sourceName,
-                errExpected: resErrExp,
-                errHint: resErrHint,
-                furthestExpected: fExp,
-                furthestHint: fHint,
-                aux: makeAux(effErrEnd, fEnd, innerDiags),
-            });
-            Err(ParseFail(effErrPos))
-        },
+        Err(e) -> Err(scopedOverrideFinishErr(ctxCell, st, e, overrideExp, newExp, overrideHint, newHint)),
     }
 }
 
@@ -572,7 +606,7 @@ pub verified def describeFoundByte(src: String, len: Int, offset: Int): String =
     }
 }
 
-verified def revListIter(xs: List a): List a = {
+pub verified def revListIter(xs: List a): List a = {
     let curCell = cellNew(xs);
     let accCell: Cell (List a) = cellNew(Nil);
     while (match cellGet(curCell) { Nil -> false, Cons(_, _) -> true }) {
@@ -756,45 +790,45 @@ pub verified def finishErrorFor(s: s): ParseError = {
     }
 }
 
-verified def appendErrorToBuf(buf: StringBuf, err: ParseError): Void = {
-    bufPushStr(buf, err.source);
-    bufPushByte(buf, 58);
-    bufPushStr(buf, intToStr(err.line));
-    bufPushByte(buf, 58);
-    bufPushStr(buf, intToStr(err.col));
-    bufPushStr(buf, ": error[parse]: expected ");
-    bufPushStr(buf, err.expected);
-    bufPushStr(buf, ", found ");
-    bufPushStr(buf, err.found);
+verified def appendErrorToBuf(buf: Bytes, err: ParseError): Void = {
+    bytesPushStr(buf, err.source);
+    bytesPushByte(buf, 58);
+    bytesPushStr(buf, intToStr(err.line));
+    bytesPushByte(buf, 58);
+    bytesPushStr(buf, intToStr(err.col));
+    bytesPushStr(buf, ": error[parse]: expected ");
+    bytesPushStr(buf, err.expected);
+    bytesPushStr(buf, ", found ");
+    bytesPushStr(buf, err.found);
     if (strLen(err.nearText) > 0) {
-        bufPushStr(buf, "\n  near: ");
-        bufPushStr(buf, err.nearText)
+        bytesPushStr(buf, "\n  near: ");
+        bytesPushStr(buf, err.nearText)
     } else ();
     if (strLen(err.lineText) > 0) {
-        bufPushStr(buf, "\n  line ");
-        bufPushStr(buf, intToStr(err.line));
-        bufPushStr(buf, ": ");
-        bufPushStr(buf, err.lineText)
+        bytesPushStr(buf, "\n  line ");
+        bytesPushStr(buf, intToStr(err.line));
+        bytesPushStr(buf, ": ");
+        bytesPushStr(buf, err.lineText)
     } else ();
     if (strLen(err.hint) > 0) {
-        bufPushStr(buf, "\n  hint: ");
-        bufPushStr(buf, err.hint)
+        bytesPushStr(buf, "\n  hint: ");
+        bytesPushStr(buf, err.hint)
     } else ()
 }
 
 /// Format a `ParseError` in Sidra's 1D diagnostic style (`near:`, `line N:`, `hint:`).
 pub verified def formatParseError(err: ParseError): String = {
-    let buf = bufNew();
+    let buf = bytesNew();
     appendErrorToBuf(buf, err);
-    bufToString(buf)
+    bytesToString(buf)
 }
 
-verified def formatErrorsLoop(buf: StringBuf, errs: Vec ParseError, n: Int, idx: Int): Void =
+verified def formatErrorsLoop(buf: Bytes, errs: Vec ParseError, n: Int, idx: Int): Void =
     if (idx >= n) ()
     else {
         match vecGet(errs, idx) {
             Some(err) -> {
-                if (idx > 0) bufPushStr(buf, "\n\n") else ();
+                if (idx > 0) bytesPushStr(buf, "\n\n") else ();
                 appendErrorToBuf(buf, err)
             },
             None -> (),
@@ -804,9 +838,9 @@ verified def formatErrorsLoop(buf: StringBuf, errs: Vec ParseError, n: Int, idx:
 
 /// Format multiple `ParseError`s collected by `parseRecovering` / `parseTokensRecovering`.
 pub verified def formatParseErrors(errs: Vec ParseError): String = {
-    let buf = bufNew();
+    let buf = bytesNew();
     formatErrorsLoop(buf, errs, vecLen(errs), 0);
-    bufToString(buf)
+    bytesToString(buf)
 }
 
 // ============================================================================
@@ -864,7 +898,7 @@ verified def bsearchTokAt(s: TokCursor t, lo: Int, hi: Int, offset: Int): Option
         }
     }
 
-verified def tokEofOffset(s: TokCursor t): Int = {
+pub verified def tokEofOffset(s: TokCursor t): Int = {
     let srcLen = strLen(s.src);
     let le = cellGet(s.lastEnd);
     let base1 = if (srcLen >= le) srcLen else le;
@@ -1355,7 +1389,7 @@ verified def fillChoiceArr(ps: List (Parser s a), arr: MutArray (Parser s a), id
 }
 
 /// Ordered choice over a list of parsers (flattened into a contiguous `ImmArray` once at build time).
-pub verified def choice(ps: List (Parser s a)): Parser s a = match ps {
+pub def choice(ps: List (Parser s a)): Parser s a = match ps {
     Nil -> fail("one of alternatives"),
     Cons(first, _) -> {
         let n = listLen(ps);
@@ -2663,6 +2697,25 @@ verified def syncRecoverLoop(s: s, syncUntil: Parser s sync, ctxCell: Cell Curso
         }
     }
 
+/// Record a recovered `ParseError` into `ctxCell` and reset active error/commitment state for synchronization.
+pub verified def ctxRecordRecoveredError(ctxCell: Cell CursorCtx, err: ParseError): Void = {
+    let m = cellGet(ctxCell);
+    let nextDiags = Cons(err, ctxDiagsRev(m));
+    cellSet(ctxCell, CursorCtx {
+        fileId: m.fileId,
+        committed: false,
+        nl: m.nl,
+        errPos: -1,
+        furthestPos: -1,
+        sourceName: m.sourceName,
+        errExpected: "valid input",
+        errHint: "",
+        furthestExpected: "valid input",
+        furthestHint: "",
+        aux: makeAux(-1, -1, nextDiags),
+    })
+}
+
 /// Run `p`; on failure, record a `ParseError` into the cursor's diagnostic log, synchronize
 /// forward until `curAtEnd(s)` or `syncUntil(s)` succeeds, and return `Ok(fallback(errSpan))`.
 ///
@@ -2687,21 +2740,7 @@ pub def recover(
                 let ctxCell = curCtx(s);
                 let _ = ensureErrRecorded(ctxCell, e);
                 let err = finishErrorFor(s);
-                let m = cellGet(ctxCell);
-                let nextDiags = Cons(err, ctxDiagsRev(m));
-                cellSet(ctxCell, CursorCtx {
-                    fileId: m.fileId,
-                    committed: false,
-                    nl: m.nl,
-                    errPos: -1,
-                    furthestPos: -1,
-                    sourceName: m.sourceName,
-                    errExpected: "valid input",
-                    errHint: "",
-                    furthestExpected: "valid input",
-                    furthestHint: "",
-                    aux: makeAux(-1, -1, nextDiags),
-                });
+                ctxRecordRecoveredError(ctxCell, err);
                 syncRecoverLoop(s, syncUntil, ctxCell);
                 if (!curMoved(s, entrySnap) && !curAtEnd(s)) {
                     curAdvanceOne(s)

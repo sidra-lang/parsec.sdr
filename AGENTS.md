@@ -16,9 +16,10 @@ Zero-dependency, Sidra-native, compiler-grade parser combinator library for Sidr
 ## Performance & Architecture Invariants (`v0.3+`)
 
 1. **Zero external dependencies**: keep `sidra.toml` free of `[deps]` so `parsec` stays 100% pure Sidra and builds cleanly across `native`, `wasm32`, `js`, and `ios`.
-2. **Sidra-native direct-style `?` + combinators**:
-   - `pub type Parser s a = s -> Result a ParseFail` must remain a transparent function alias over register-unboxed `Result a ParseFail` (no `Mk*` wrappers, no Haskell currying operators `<$>`/`<*>`/`*>`/`<*`/`>>=`; only `<|>` as symbolic choice operator).
-   - Keep per-step value & state structs (`Span`, `CursorCtx`, `ByteCursor`, `TokEntry`, `TokSnap`, `InfixInfo`) within Sidra's `<= 64B` single-constructor unboxing limit.
+2. **Sidra-native Direct-Style (`parsec.direct`) + transparent `Parser` combinators**:
+   - `parsec.direct` separates **Layer 1** `effect ParseCursor s` (tail-resumptive cursor evidence) from **Layer 2** `effect ParseAbort` (abortive failure with LIFO `defer` cleanup), keeping all direct-style parsers strictly at L1/L2 (zero L3, verified via `sidra build --report-effects` and `-Deffect-l3`).
+   - `pub type Parser s a = s -> Result a ParseFail` must remain a transparent function alias over register-unboxed `Result a ParseFail` (no `Mk*` wrappers, no Haskell currying operators `<$>`/`<*>`/`*>`/`<*`/`>>=`; only `<|>` as symbolic choice operator), bridged seamlessly into Direct-Style via `instance Reflect (Parser s a) a {ParseCursor s, ParseAbort}` and `toParser`.
+   - Keep per-step value & state structs (`Span`, `CursorCtx`, `ByteCursor`, `TokEntry`, `TokSnap`, `InfixInfo`, `ScopedOverrideState`) within Sidra's `<= 64B` single-constructor unboxing limit.
 3. **O(1) slicing only**: always use `ptrSliceFromStr(src, start, len)` on hot paths — never `strSlice` (which rescans `strlen`).
 4. **Self-TCO register loops**: keep hot repetition (`manyVec`, `sepByVec`, `foldMany`, `pratt*`, `recover`) and scanner loops tail-recursive rather than allocating `Cell`s inside per-token loops.
 5. **Zero global mutable state**: cursor, context, and snapshot metadata (`CursorAux`, `eofOff`, `fetchTok`, `pushStamps`, `nextStamp`) must live directly on its owner (`CursorCtx`, `TokCursor`, `TokSnap`) with zero module-level `Cell`s or global tables, so dropped cursors/closures are immediately reclaimed by GC and parse cost never grows with history.
