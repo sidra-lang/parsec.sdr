@@ -4,7 +4,7 @@ use std.vec.{Vec, vecLen, vecGetOr, vecNew, vecPush}
 use std.bytes.{bytesNew, bytesPushStr, bytesToString}
 use std.str.{intToStr, strContains, parseInt, isDigitByte, isIdentStartByte}
 use std.list.{listLen, listRev}
-use std.eff.{State, Emit, Fail, runState, collectEmit, runFail}
+use std.eff.{State, Emit, Fail, Missing, runState, collectEmit, runFail, runMissing}
 use std.simd.byteSetFromStr
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
 use parsec.{
@@ -727,6 +727,63 @@ def main(): Void = {
     assertEqStr("fail_unwind_preserves_state_emit", "stop@0:7:1", match ufRes {
         Ok((msg, off)) -> msg + "@" + intToStr(off) + ":" + intToStr(ufSt) + ":" + intToStr(listLen(ufEm)),
         Err(e) -> formatParseError(e),
+    });
+
+    // 12f. `foldMany` / `foldSepBy` preserve outer `commit()` when `step` aborts via `Fail` or `Missing`
+    assertEqStr("fail_unwind_foldMany_step_preserves_commit", "err@1:required", match runParse("1", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.foldMany(0, () -> p.uint(), (_, _) -> Fail.fail("stop")));
+                p.fail("required")
+            },
+            () -> { p.eatTag("1"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    assertEqStr("missing_unwind_foldMany_step_preserves_commit", "err@1:required", match runParse("1", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runMissing(() -> p.foldMany(0, () -> p.uint(), (_, _) -> Missing.missing()));
+                p.fail("required")
+            },
+            () -> { p.eatTag("1"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    assertEqStr("fail_unwind_foldSepBy_first_step_preserves_commit", "err@1:required", match runParse("1", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.foldSepBy(0, () -> p.uint(), () -> p.eatTag(","), (_, _) -> Fail.fail("stop")));
+                p.fail("required")
+            },
+            () -> { p.eatTag("1"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    assertEqStr("fail_unwind_foldSepBy_tail_step_preserves_commit", "err@3:required", match runParse("1,2", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.foldSepBy(0, () -> p.uint(), () -> p.eatTag(","), (a, b) -> if (b == 2) Fail.fail("stop") else a + b));
+                p.fail("required")
+            },
+            () -> { p.eatTag("1,2"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
     });
 
     printLn("parsec direct-style spec: all assertions passed!")

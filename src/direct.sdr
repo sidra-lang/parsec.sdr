@@ -1092,9 +1092,9 @@ pub def (Cursor s snap) => foldMany(
                 settled <- true;
                 let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
                 savedCommitted <- nextCommitted;
+                resetBranchErr(ctxCell, nextCommitted);
                 acc <- step(@acc, v);
                 if (!curMoved(s, snap)) {
-                    resetBranchErr(ctxCell, nextCommitted);
                     going <- false
                 }
             },
@@ -1518,7 +1518,9 @@ pub def (Cursor s snap) => foldSepBy(
         match item() {
             first -> {
                 settled <- true;
-                Some((first, savedCommitted0 || ctxIsCommitted(ctxCell)))
+                let nextCommitted = savedCommitted0 || ctxIsCommitted(ctxCell);
+                resetBranchErr(ctxCell, nextCommitted);
+                Some((first, nextCommitted))
             },
             effect ParseAbort.abort(err) -> {
                 settled <- true;
@@ -1573,7 +1575,9 @@ pub def (Cursor s snap) => foldSepBy(
                     match item() {
                         v -> {
                             settled <- true;
-                            savedCommitted <- sepCommitted || ctxIsCommitted(ctxCell);
+                            let nextCommitted = sepCommitted || ctxIsCommitted(ctxCell);
+                            savedCommitted <- nextCommitted;
+                            resetBranchErr(ctxCell, nextCommitted);
                             acc <- step(@acc, v)
                         },
                         effect ParseAbort.abort(err) -> {
