@@ -611,5 +611,123 @@ def main(): Void = {
         Err(e) -> formatParseError(e),
     });
 
+    // 12. Orthogonal `Fail` unwind safety (caught by inner `runFail`, then continue parsing!)
+    let userStopByte = () -> {
+        p.eatTag("a");
+        Fail.fail("stop");
+        0
+    };
+
+    // 12a. `lookahead` and `notFollowedBy` restore cursor offset when `Fail` unwinds
+    assertEqStr("fail_unwind_lookahead", "stop@0", match runParsePartial("ab", () ->
+        match runFail(() -> p.lookahead(userStopByte)) {
+            Err(msg) -> msg,
+            Ok(_) -> "miss",
+        }
+    ) {
+        Ok((msg, off)) -> msg + "@" + intToStr(off),
+        Err(e) -> formatParseError(e),
+    });
+
+    assertEqStr("fail_unwind_notFollowedBy", "stop@0", match runParsePartial("ab", () ->
+        match runFail(() -> p.notFollowedBy(userStopByte, "no")) {
+            Err(msg) -> msg,
+            Ok(_) -> "miss",
+        }
+    ) {
+        Ok((msg, off)) -> msg + "@" + intToStr(off),
+        Err(e) -> formatParseError(e),
+    });
+
+    // 12b. `opt`, `tryParse`, `attempt`, `manyVec`, `sepByVec`, `prattInfix` preserve outer `commit()` on `Fail` unwind
+    assertEqStr("fail_unwind_opt_preserves_commit", "err@1:required", match runParse("a", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.opt(userStopByte));
+                p.fail("required")
+            },
+            () -> { p.eatTag("a"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    assertEqStr("fail_unwind_manyVec_preserves_commit", "err@1:required", match runParse("a", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.manyVec(userStopByte));
+                p.fail("required")
+            },
+            () -> { p.eatTag("a"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    assertEqStr("fail_unwind_sepByVec_preserves_commit", "err@1:required", match runParse("a", () ->
+        p.orElse(
+            () -> {
+                p.commit();
+                let _ = runFail(() -> p.sepByVec(userStopByte, () -> p.eatChar(',')));
+                p.fail("required")
+            },
+            () -> { p.eatTag("a"); 99 }
+        )
+    ) {
+        Ok(v) -> "unexpected:" + intToStr(v),
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected,
+    });
+
+    // 12c. `label` / `withHint` / `expect` restore outer furthest-error diagnostics on `Fail` unwind
+    assertEqStr("fail_unwind_label_preserves_furthest", "err@2:deep:hint", match runParse("ab", () -> {
+        let _ = p.attempt(() -> { p.eatTag("ab"); p.failHint("deep", "hint"); 0 });
+        let _ = runFail(() -> p.label("wrapper", userStopByte));
+        p.fail("near")
+    }) {
+        Ok(_) -> "unexpected-ok",
+        Err(e) -> "err@" + intToStr(e.offset) + ":" + e.expected + ":" + e.hint,
+    });
+
+    // 12d. `TokCursor` `lookahead` restores `pushed` token stack on `Fail` unwind
+    let tokFailSrc = ">>";
+    assertEqStr("fail_unwind_tok_lookahead_pushToken", "same/shr", match tokenize(toParser(() -> lexDTok()), "", "tf.sdr", tokFailSrc) {
+        Err(e) -> formatParseError(e),
+        Ok(toks) -> match runParseTokens(tokFailSrc, toks, "tf.sdr", describeDTok, () -> {
+            let snap = p.save();
+            let _ = runFail(() -> p.lookahead(() -> {
+                let _ = eatDClosingGt();
+                Fail.fail("user");
+                0
+            }));
+            let mv = p.moved(snap);
+            let e = p.bumpTok();
+            let k = match e.kind { DTShr -> "shr", DTGt -> "gt", _ -> "other" };
+            (if (mv) "moved/" else "same/") + k
+        }) {
+            Ok(s) -> s,
+            Err(e) -> formatParseError(e),
+        },
+    });
+
+    // 12e. Orthogonal `Fail` unwind preserves visible `State` and `Emit` updates
+    let ((ufRes, ufSt), ufEm) = collectEmit(() -> runState(0, () -> runParsePartial("ab", () -> {
+        let r = runFail(() -> p.lookahead(() -> {
+            p.eatChar('a');
+            State.put(State.get() + 7);
+            Emit.emit("seen");
+            Fail.fail("stop");
+            0
+        }));
+        match r { Err(msg) -> msg, Ok(_) -> "miss" }
+    })));
+    assertEqStr("fail_unwind_preserves_state_emit", "stop@0:7:1", match ufRes {
+        Ok((msg, off)) -> msg + "@" + intToStr(off) + ":" + intToStr(ufSt) + ":" + intToStr(listLen(ufEm)),
+        Err(e) -> formatParseError(e),
+    });
+
     printLn("parsec direct-style spec: all assertions passed!")
 }
