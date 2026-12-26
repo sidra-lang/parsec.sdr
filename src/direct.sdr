@@ -1,5 +1,5 @@
 /// Direct-style algebraic-effect parsing (`parsec.direct`): Layer 1 cursor evidence +
-/// Layer 2 abortive failure/backtracking + `Reflect` bridge for `Parser s a` (zero L3, zero
+/// Layer 2 abortive failure/backtracking + `liftParser` bridge for `Parser s a` (zero L3, zero
 /// intermediate combinator closure allocation).
 ///
 /// Architecture:
@@ -11,13 +11,12 @@
 /// - Backtracking combinators (`orElse`, `tryParse`, `opt`, `many*`, `sepBy*`, `pratt*`,
 ///   `recover`) catch only `ParseAbort` (L2) without ever re-wrapping or forwarding L1
 ///   `ParseCursor` evidence, and iterate via native `while` loops.
-/// - `instance Reflect (Parser s a) a {ParseCursor s, ParseAbort}` lets any existing
-///   `Parser s a` / `ByteParser a` / `TokParser t a` run directly with `?` inside `/ Parse s`.
+/// - `liftParser` lets any existing `Parser s a` / `ByteParser a` / `TokParser t a`
+///   run inside direct-style `/ Parse s`.
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGetOr}
-use std.eff.Reflect
 use std.simd.SimdByteSet
 use parsec.core.{
     Span, Spanned, ParseFail, ParseError, CursorCtx, Cursor, Parser, TokEntry, TokCursor, InfixInfo,
@@ -82,17 +81,8 @@ pub type ByteParse = {ParseCursor ByteCursor, ParseAbort}
 pub type TokParse t = {ParseCursor (TokCursor t), ParseAbort}
 
 // ============================================================================
-// Bridge Layer: `Reflect`, `liftParser`, `liftResult`, `toParser`, `reifyParse`
+// Bridge Layer: `liftParser`, `liftResult`, `toParser`, `reifyParse`
 // ============================================================================
-
-/// Lift any legacy `Parser s a` (`ByteParser a`, `TokParser t a`, or generic `Parser s a`)
-/// into direct-style `/ Parse s`, enabling `oldParser?` via `std.eff.Reflect`.
-instance Reflect (Parser s a) a {ParseCursor s, ParseAbort} {
-    def reflect(p) = match p(ParseCursor.cursor()) {
-        Ok(v) -> v,
-        Err(e) -> ParseAbort.abort(e),
-    }
-}
 
 /// Explicitly run a `Parser s a` inside a direct-style `/ Parse s` computation (zero wrapper closure).
 pub def liftParser(p: Parser s a): a / Parse s =

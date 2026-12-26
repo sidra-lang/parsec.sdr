@@ -343,14 +343,14 @@ def main(): Void = {
         Err(e) -> formatParseError(e),
     });
 
-    // 4. `Reflect` bridge (`oldParser?`), `liftParser`, `toParser`, `reifyParse`, `runParseCursor`
-    assertEqStr("reflect_old_parsers", "alpha:42:hello", match runParse("alpha = 42 \"hello\"", () -> {
-        let name = oldIdent?;
-        let _ = oldSkipSymbol(" ")?;
+    // 4. `liftParser` bridge, `toParser`, `reifyParse`, `runParseCursor`
+    assertEqStr("lift_old_parsers", "alpha:42:hello", match runParse("alpha = 42 \"hello\"", () -> {
+        let name = liftParser(oldIdent);
+        let _ = liftParser(oldSkipSymbol(" "));
         p.eatSymbol("=");
         let n = liftParser(oldDecInt);
         p.skipSpaces();
-        let s = oldQuotedString?;
+        let s = liftParser(oldQuotedString);
         name + ":" + intToStr(n) + ":" + s
     }) {
         Ok(s) -> s,

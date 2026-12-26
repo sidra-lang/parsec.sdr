@@ -4,7 +4,7 @@
 /// - `parsec.core`: Zero-SIMD generic combinators, `pratt`, `recover`, `Span`, & `TokCursor t`
 /// - `parsec.byte`: `ByteCursor`, Clinger IEEE-754 `floatLit`, `tokenize`, & `std.simd` scanners
 /// - `parsec.direct`: Direct-Style `ParseCursor` (L1) + `ParseAbort` (L2) effect parsing,
-///   native `while`-loop combinators, and `Reflect` / `toParser` / `liftParser` bridges
+///   native `while`-loop combinators, and `toParser` / `liftParser` bridges
 
 pub use parsec.core.*
 pub use parsec.byte.*
