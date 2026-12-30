@@ -5,128 +5,128 @@ use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.str.{intToStr, i64ToStr, floatToStr, strContains, parseInt64, parseFloat, isDigitByte, isIdentStartByte}
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
 use parsec.{
-    Cursor, Parser, ByteParser, TokParser, ByteCursor, TokEntry, TokSnap, TokCursor,
-    Span, Spanned, ParseFail, ParseError, CursorAux, AuxNil, CursorCtx, InfixInfo,
-    spanNew, spanFile, unionSpan,
-    curSave, curRestore, curMoved, curOffset, curLastEnd, curHadNewline, curAtEnd, curAdvanceOne, curCtx, curDescribeAt,
-    tokSnapIdx, tokSnapLastEnd, tokSnapPushed,
-    ctxDiagsRev, ctxErrEnd, ctxFurthestEnd, ctxFailAt, ctxFailSpan,
-    newByteCursor, newTokCursor, newTokCursorEof, newTokCursorLazy, finishErrorFor,
-    byteSrc, byteLen, bytePos, byteSetPos, bytePeek, byteFail,
-    eatChar, eatTag, eatSymbol, expectSymbol, lex,
-    skipTrivia, tokenize,
-    parse, parseNamed, parsePartial, parseRecovering,
-    parseTokens, parseTokensRecovering,
-    formatParseError, formatParseErrors,
-    ok, fail, failHint, failAt, failSpan, map, value, pair, preceded, terminated, between, delimited,
-    commit, cut, orElse, (<|>), choice, backtrack, opt, optOr,
-    peek, notFollowedBy, hadNewline, sameLine, mark, spanFrom,
-    spanOf, spanned, mapWithSpan, label, withHint, expect, verify, filterMap,
-    lazy, fix,
-    many, many1, manyVec, many1Vec, manyUntilVec, skipMany, skipMany1,
-    sepBy, sepBy1, sepByVec, sepBy1Vec, sepEndBy, sepEndBy1, sepEndByVec, sepEndBy1Vec,
-    sepEndByUntil, sepEndByUntilVec,
-    foldMany, foldSepBy, count, countVec, chainl1, chainr1,
-    pratt, prattInfix, prattPostfix, prattPrec, recover,
-    peekTok, peekTokKind, atTok, atTokIf, peekNthTok, bumpTok, pushToken,
-    eatTok, expectTok, matchTok, expectMatchTok, tok, skipTok,
-    dispatch, byteTable,
-    eof, position, peekByte, anyByte, anyChar, byte, skipByte, char, skipChar,
-    satisfyByte, byteRange, oneOf, noneOf, tag, skipTag, takeN, recognize,
-    takeWhile, takeWhile1, skipWhile, skipWhile1, takeUntilByte, skipUntilByte,
-    skipSpaces, skipSpaces1, skipHorizontalSpaces, lexeme, symbol, skipSymbol,
-    ident, identSpan, uint, decInt, decInt64, hexInt, floatLit, quotedString, quotedStringSpan,
-    takeWhileByteSet, takeWhile1ByteSet, skipWhileByteSet, takeUntilByteSet,
-    takeWhileChars, takeWhile1Chars
+  Cursor, Parser, ByteParser, TokParser, ByteCursor, TokEntry, TokSnap, TokCursor,
+  Span, Spanned, ParseFail, ParseError, CursorAux, AuxNil, CursorCtx, InfixInfo,
+  spanNew, spanFile, unionSpan,
+  curSave, curRestore, curMoved, curOffset, curLastEnd, curHadNewline, curAtEnd, curAdvanceOne, curCtx, curDescribeAt,
+  tokSnapIdx, tokSnapLastEnd, tokSnapPushed,
+  ctxDiagsRev, ctxErrEnd, ctxFurthestEnd, ctxFailAt, ctxFailSpan,
+  newByteCursor, newTokCursor, newTokCursorEof, newTokCursorLazy, finishErrorFor,
+  byteSrc, byteLen, bytePos, byteSetPos, bytePeek, byteFail,
+  eatChar, eatTag, eatSymbol, expectSymbol, lex,
+  skipTrivia, tokenize,
+  parse, parseNamed, parsePartial, parseRecovering,
+  parseTokens, parseTokensRecovering,
+  formatParseError, formatParseErrors,
+  ok, fail, failHint, failAt, failSpan, map, value, pair, preceded, terminated, between, delimited,
+  commit, cut, orElse, (<|>), choice, backtrack, opt, optOr,
+  peek, notFollowedBy, hadNewline, sameLine, mark, spanFrom,
+  spanOf, spanned, mapWithSpan, label, withHint, expect, verify, filterMap,
+  lazy, fix,
+  many, many1, manyVec, many1Vec, manyUntilVec, skipMany, skipMany1,
+  sepBy, sepBy1, sepByVec, sepBy1Vec, sepEndBy, sepEndBy1, sepEndByVec, sepEndBy1Vec,
+  sepEndByUntil, sepEndByUntilVec,
+  foldMany, foldSepBy, count, countVec, chainl1, chainr1,
+  pratt, prattInfix, prattPostfix, prattPrec, recover,
+  peekTok, peekTokKind, atTok, atTokIf, peekNthTok, bumpTok, pushToken,
+  eatTok, expectTok, matchTok, expectMatchTok, tok, skipTok,
+  dispatch, byteTable,
+  eof, position, peekByte, anyByte, anyChar, byte, skipByte, char, skipChar,
+  satisfyByte, byteRange, oneOf, noneOf, tag, skipTag, takeN, recognize,
+  takeWhile, takeWhile1, skipWhile, skipWhile1, takeUntilByte, skipUntilByte,
+  skipSpaces, skipSpaces1, skipHorizontalSpaces, lexeme, symbol, skipSymbol,
+  ident, identSpan, uint, decInt, decInt64, hexInt, floatLit, quotedString, quotedStringSpan,
+  takeWhileByteSet, takeWhile1ByteSet, skipWhileByteSet, takeUntilByteSet,
+  takeWhileChars, takeWhile1Chars
 }
 
 data CustomSpecInput {
-    CustomSpecInput { inner: ByteCursor },
+  CustomSpecInput { inner: ByteCursor },
 }
 
 instance Cursor CustomSpecInput (Int, Bool) {
-    def curSave(c: CustomSpecInput): (Int, Bool) = curSave(c.inner)
-    def curRestore(c: CustomSpecInput, snap: (Int, Bool)): Void = curRestore(c.inner, snap)
-    def curMoved(c: CustomSpecInput, snap: (Int, Bool)): Bool = curMoved(c.inner, snap)
-    def curOffset(c: CustomSpecInput): Int = curOffset(c.inner)
-    def curLastEnd(c: CustomSpecInput): Int = curLastEnd(c.inner)
-    def curHadNewline(c: CustomSpecInput): Bool = curHadNewline(c.inner)
-    def curAtEnd(c: CustomSpecInput): Bool = curAtEnd(c.inner)
-    def curAdvanceOne(c: CustomSpecInput): Void = curAdvanceOne(c.inner)
-    def curCtx(c: CustomSpecInput): Cell CursorCtx = curCtx(c.inner)
-    def curDescribeAt(c: CustomSpecInput, off: Int): (Int, String, String, String) = curDescribeAt(c.inner, off)
+  def curSave(c: CustomSpecInput): (Int, Bool) = curSave(c.inner)
+  def curRestore(c: CustomSpecInput, snap: (Int, Bool)): Void = curRestore(c.inner, snap)
+  def curMoved(c: CustomSpecInput, snap: (Int, Bool)): Bool = curMoved(c.inner, snap)
+  def curOffset(c: CustomSpecInput): Int = curOffset(c.inner)
+  def curLastEnd(c: CustomSpecInput): Int = curLastEnd(c.inner)
+  def curHadNewline(c: CustomSpecInput): Bool = curHadNewline(c.inner)
+  def curAtEnd(c: CustomSpecInput): Bool = curAtEnd(c.inner)
+  def curAdvanceOne(c: CustomSpecInput): Void = curAdvanceOne(c.inner)
+  def curCtx(c: CustomSpecInput): Cell CursorCtx = curCtx(c.inner)
+  def curDescribeAt(c: CustomSpecInput, off: Int): (Int, String, String, String) = curDescribeAt(c.inner, off)
 }
 
 def listLenIter(xs: List a): Int = {
-    let cur = cellNew(xs);
-    let n = cellNew(0);
-    while (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
-        match cellGet(cur) {
-            Nil -> (),
-            Cons(_, rest) -> {
-                cellSet(n, cellGet(n) + 1);
-                cellSet(cur, rest)
-            },
-        }
-    };
-    cellGet(n)
+  let cur = cellNew(xs);
+  let n = cellNew(0);
+  while (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
+    match cellGet(cur) {
+      Nil -> (),
+      Cons(_, rest) -> {
+        cellSet(n, cellGet(n) + 1);
+        cellSet(cur, rest)
+      },
+    }
+  };
+  cellGet(n)
 }
 
 def assertEqStr(name: String, expected: String, actual: String): Void =
-    if (expected == actual) ()
-    else {
-        printLn("FAIL [" + name + "]: expected '" + expected + "', got '" + actual + "'");
-        let _ = arrayGet(arrayNew(0, 0), 0);
-        ()
-    }
+  if (expected == actual) ()
+  else {
+    printLn("FAIL [" + name + "]: expected '" + expected + "', got '" + actual + "'");
+    let _ = arrayGet(arrayNew(0, 0), 0);
+    ()
+  }
 
 def powInt(base: Int, exp: Int): Int =
-    if (exp <= 0) 1 else base * powInt(base, exp - 1)
+  if (exp <= 0) 1 else base * powInt(base, exp - 1)
 
 // ============================================================================
 // 1. Direct-Style `?` Grammar Rules & Ordinary Mutual Recursion (`ByteCursor`)
 // ============================================================================
 
 def parseBinding(s: ByteCursor): Result String ParseFail = {
-    let key = lex(s, ident)?;
-    expectSymbol(s, "=", "write `key = number`")?;
-    let num = lex(s, decInt)?;
-    Ok(key + "=" + intToStr(num))
+  let key = lex(s, ident)?;
+  expectSymbol(s, "=", "write `key = number`")?;
+  let num = lex(s, decInt)?;
+  Ok(key + "=" + intToStr(num))
 }
 
 data SExpr {
-    SAtom(String),
-    SList(Vec SExpr),
+  SAtom(String),
+  SList(Vec SExpr),
 }
 
 def renderSExpr(e: SExpr): String = match e {
-    SAtom(a) -> a,
-    SList(xs) -> {
-        let buf = bytesNew();
-        bytesPushStr(buf, "(");
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(xs)) {
-            let idx = cellGet(i);
-            if (idx > 0) bytesPushStr(buf, " ") else ();
-            bytesPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
-            cellSet(i, idx + 1)
-        };
-        bytesPushStr(buf, ")");
-        bytesToString(buf)
-    },
+  SAtom(a) -> a,
+  SList(xs) -> {
+    let buf = bytesNew();
+    bytesPushStr(buf, "(");
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(xs)) {
+      let idx = cellGet(i);
+      if (idx > 0) bytesPushStr(buf, " ") else ();
+      bytesPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
+      cellSet(i, idx + 1)
+    };
+    bytesPushStr(buf, ")");
+    bytesToString(buf)
+  },
 }
 
 def parseSExpr(s: ByteCursor): Result SExpr ParseFail = {
-    if (bytePeek(s) == 40) {
-        eatSymbol(s, "(")?;
-        commit(s);
-        let items = manyVec(parseSExpr)(s)?;
-        expectSymbol(s, ")", "close S-expression list with `)`")?;
-        Ok(SList(items))
-    } else {
-        let atom = lex(s, ident)?;
-        Ok(SAtom(atom))
-    }
+  if (bytePeek(s) == 40) {
+    eatSymbol(s, "(")?;
+    commit(s);
+    let items = manyVec(parseSExpr)(s)?;
+    expectSymbol(s, ")", "close S-expression list with `)`")?;
+    Ok(SList(items))
+  } else {
+    let atom = lex(s, ident)?;
+    Ok(SAtom(atom))
+  }
 }
 
 // ============================================================================
@@ -134,77 +134,77 @@ def parseSExpr(s: ByteCursor): Result SExpr ParseFail = {
 // ============================================================================
 
 def scanDigits(src: String, n: Int, i: Int): Int =
-    if (i < n && isDigitByte(strByteAt(src, i))) scanDigits(src, n, i + 1)
-    else i
+  if (i < n && isDigitByte(strByteAt(src, i))) scanDigits(src, n, i + 1)
+  else i
 
 def jsonNumber(s: ByteCursor): Result Value ParseFail = {
-    let src = byteSrc(s);
-    let n = byteLen(s);
-    let start = bytePos(s);
-    let i0 = if (start < n && strByteAt(src, start) == 45) start + 1 else start;
-    let i1 = scanDigits(src, n, i0);
-    if (i1 == i0) {
-        byteFail(s, "JSON number")
+  let src = byteSrc(s);
+  let n = byteLen(s);
+  let start = bytePos(s);
+  let i0 = if (start < n && strByteAt(src, start) == 45) start + 1 else start;
+  let i1 = scanDigits(src, n, i0);
+  if (i1 == i0) {
+    byteFail(s, "JSON number")
+  } else {
+    let isFlt = i1 < n && (strByteAt(src, i1) == 46 || strByteAt(src, i1) == 101 || strByteAt(src, i1) == 69);
+    if (isFlt) {
+      let f = floatLit(s)?;
+      Ok(VFloat(f))
     } else {
-        let isFlt = i1 < n && (strByteAt(src, i1) == 46 || strByteAt(src, i1) == 101 || strByteAt(src, i1) == 69);
-        if (isFlt) {
-            let f = floatLit(s)?;
-            Ok(VFloat(f))
-        } else {
-            let slice = ptrSliceFromStr(src, start, i1 - start);
-            match parseInt64(slice) {
-                Ok(v) -> {
-                    byteSetPos(s, i1);
-                    Ok(VInt(v))
-                },
-                Err(_) -> {
-                    let f = floatLit(s)?;
-                    Ok(VFloat(f))
-                },
-            }
-        }
+      let slice = ptrSliceFromStr(src, start, i1 - start);
+      match parseInt64(slice) {
+        Ok(v) -> {
+          byteSetPos(s, i1);
+          Ok(VInt(v))
+        },
+        Err(_) -> {
+          let f = floatLit(s)?;
+          Ok(VFloat(f))
+        },
+      }
     }
+  }
 }
 
 def jsonKeyVal(s: ByteCursor): Result (String, Value) ParseFail = {
-    let k = lex(s, quotedString)?;
-    eatSymbol(s, ":")?;
-    let v = jsonVal(s)?;
-    Ok((k, v))
+  let k = lex(s, quotedString)?;
+  eatSymbol(s, ":")?;
+  let v = jsonVal(s)?;
+  Ok((k, v))
 }
 
 def jsonVal(s: ByteCursor): Result Value ParseFail = {
-    let b = bytePeek(s);
-    if (b == 123) {
-        eatSymbol(s, "{")?;
-        let fields = sepBy(jsonKeyVal, skipSymbol(","))(s)?;
-        eatSymbol(s, "}")?;
-        Ok(VObj(fields))
-    } else if (b == 91) {
-        eatSymbol(s, "[")?;
-        let items = sepBy(jsonVal, skipSymbol(","))(s)?;
-        eatSymbol(s, "]")?;
-        Ok(VArr(items))
-    } else if (b == 34) {
-        let str = lex(s, quotedString)?;
-        Ok(VStr(str))
-    } else if (b == 116) {
-        eatSymbol(s, "true")?;
-        Ok(VBool(true))
-    } else if (b == 102) {
-        eatSymbol(s, "false")?;
-        Ok(VBool(false))
-    } else if (b == 110) {
-        eatSymbol(s, "null")?;
-        Ok(VNull)
-    } else {
-        lex(s, jsonNumber)
-    }
+  let b = bytePeek(s);
+  if (b == 123) {
+    eatSymbol(s, "{")?;
+    let fields = sepBy(jsonKeyVal, skipSymbol(","))(s)?;
+    eatSymbol(s, "}")?;
+    Ok(VObj(fields))
+  } else if (b == 91) {
+    eatSymbol(s, "[")?;
+    let items = sepBy(jsonVal, skipSymbol(","))(s)?;
+    eatSymbol(s, "]")?;
+    Ok(VArr(items))
+  } else if (b == 34) {
+    let str = lex(s, quotedString)?;
+    Ok(VStr(str))
+  } else if (b == 116) {
+    eatSymbol(s, "true")?;
+    Ok(VBool(true))
+  } else if (b == 102) {
+    eatSymbol(s, "false")?;
+    Ok(VBool(false))
+  } else if (b == 110) {
+    eatSymbol(s, "null")?;
+    Ok(VNull)
+  } else {
+    lex(s, jsonNumber)
+  }
 }
 
 def parseJsonDoc(s: ByteCursor): Result Value ParseFail = {
-    skipSpaces(s)?;
-    jsonVal(s)
+  skipSpaces(s)?;
+  jsonVal(s)
 }
 
 // ============================================================================
@@ -212,1517 +212,1517 @@ def parseJsonDoc(s: ByteCursor): Result Value ParseFail = {
 // ============================================================================
 
 data MiniTok {
-    TkDef,
-    TkLet,
-    TkMatch,
-    TkIdent(String),
-    TkInt(Int),
-    TkLParen,
-    TkRParen,
-    TkLBrace,
-    TkRBrace,
-    TkComma,
-    TkColon,
-    TkSemi,
-    TkDot,
-    TkQuestion,
-    TkEq,
-    TkArrow,
-    TkFatArrow,
-    TkOp(String),
+  TkDef,
+  TkLet,
+  TkMatch,
+  TkIdent(String),
+  TkInt(Int),
+  TkLParen,
+  TkRParen,
+  TkLBrace,
+  TkRBrace,
+  TkComma,
+  TkColon,
+  TkSemi,
+  TkDot,
+  TkQuestion,
+  TkEq,
+  TkArrow,
+  TkFatArrow,
+  TkOp(String),
 }
 
 instance Eq MiniTok {
-    def (==)(a: MiniTok, b: MiniTok): Bool = match (a, b) {
-        (TkDef, TkDef) -> true,
-        (TkLet, TkLet) -> true,
-        (TkMatch, TkMatch) -> true,
-        (TkIdent(x), TkIdent(y)) -> x == y,
-        (TkInt(x), TkInt(y)) -> x == y,
-        (TkLParen, TkLParen) -> true,
-        (TkRParen, TkRParen) -> true,
-        (TkLBrace, TkLBrace) -> true,
-        (TkRBrace, TkRBrace) -> true,
-        (TkComma, TkComma) -> true,
-        (TkColon, TkColon) -> true,
-        (TkSemi, TkSemi) -> true,
-        (TkDot, TkDot) -> true,
-        (TkQuestion, TkQuestion) -> true,
-        (TkEq, TkEq) -> true,
-        (TkArrow, TkArrow) -> true,
-        (TkFatArrow, TkFatArrow) -> true,
-        (TkOp(x), TkOp(y)) -> x == y,
-        _ -> false,
-    }
+  def (==)(a: MiniTok, b: MiniTok): Bool = match (a, b) {
+    (TkDef, TkDef) -> true,
+    (TkLet, TkLet) -> true,
+    (TkMatch, TkMatch) -> true,
+    (TkIdent(x), TkIdent(y)) -> x == y,
+    (TkInt(x), TkInt(y)) -> x == y,
+    (TkLParen, TkLParen) -> true,
+    (TkRParen, TkRParen) -> true,
+    (TkLBrace, TkLBrace) -> true,
+    (TkRBrace, TkRBrace) -> true,
+    (TkComma, TkComma) -> true,
+    (TkColon, TkColon) -> true,
+    (TkSemi, TkSemi) -> true,
+    (TkDot, TkDot) -> true,
+    (TkQuestion, TkQuestion) -> true,
+    (TkEq, TkEq) -> true,
+    (TkArrow, TkArrow) -> true,
+    (TkFatArrow, TkFatArrow) -> true,
+    (TkOp(x), TkOp(y)) -> x == y,
+    _ -> false,
+  }
 }
 
 def describeMiniTok(tk: MiniTok): String = match tk {
-    TkDef -> "'def'",
-    TkLet -> "'let'",
-    TkMatch -> "'match'",
-    TkIdent(s) -> "identifier '" + s + "'",
-    TkInt(n) -> "integer '" + intToStr(n) + "'",
-    TkLParen -> "'('",
-    TkRParen -> "')'",
-    TkLBrace -> "'{'",
-    TkRBrace -> "'}'",
-    TkComma -> "','",
-    TkColon -> "':'",
-    TkSemi -> "';'",
-    TkDot -> "'.'",
-    TkQuestion -> "'?'",
-    TkEq -> "'='",
-    TkArrow -> "'->'",
-    TkFatArrow -> "'=>'",
-    TkOp(op) -> "operator '" + op + "'",
+  TkDef -> "'def'",
+  TkLet -> "'let'",
+  TkMatch -> "'match'",
+  TkIdent(s) -> "identifier '" + s + "'",
+  TkInt(n) -> "integer '" + intToStr(n) + "'",
+  TkLParen -> "'('",
+  TkRParen -> "')'",
+  TkLBrace -> "'{'",
+  TkRBrace -> "'}'",
+  TkComma -> "','",
+  TkColon -> "':'",
+  TkSemi -> "';'",
+  TkDot -> "'.'",
+  TkQuestion -> "'?'",
+  TkEq -> "'='",
+  TkArrow -> "'->'",
+  TkFatArrow -> "'=>'",
+  TkOp(op) -> "operator '" + op + "'",
 }
 
 def isSymOpByte(b: Int): Bool =
-    b == 43 || b == 45 || b == 42 || b == 47 || b == 94
-    || b == 60 || b == 62 || b == 61 || b == 33
-    || b == 38 || b == 124 || b == 126
+  b == 43 || b == 45 || b == 42 || b == 47 || b == 94
+  || b == 60 || b == 62 || b == 61 || b == 33
+  || b == 38 || b == 124 || b == 126
 
 def lexMiniToken(s: ByteCursor): Result MiniTok ParseFail = {
-    let b = bytePeek(s);
-    if (isIdentStartByte(b)) {
-        let w = ident(s)?;
-        if (w == "def") Ok(TkDef)
-        else if (w == "let") Ok(TkLet)
-        else if (w == "match") Ok(TkMatch)
-        else Ok(TkIdent(w))
-    } else if (isDigitByte(b)) {
-        let n = uint(s)?;
-        Ok(TkInt(n))
-    } else if (b == 40) { eatChar(s, '(')?; Ok(TkLParen) }
-    else if (b == 41) { eatChar(s, ')')?; Ok(TkRParen) }
-    else if (b == 123) { eatChar(s, '{')?; Ok(TkLBrace) }
-    else if (b == 125) { eatChar(s, '}')?; Ok(TkRBrace) }
-    else if (b == 44) { eatChar(s, ',')?; Ok(TkComma) }
-    else if (b == 58) { eatChar(s, ':')?; Ok(TkColon) }
-    else if (b == 59) { eatChar(s, ';')?; Ok(TkSemi) }
-    else if (b == 46) { eatChar(s, '.')?; Ok(TkDot) }
-    else if (b == 63) { eatChar(s, '?')?; Ok(TkQuestion) }
-    else if (isSymOpByte(b)) {
-        let sym = takeWhile1(isSymOpByte, "operator")(s)?;
-        if (sym == "=") Ok(TkEq)
-        else if (sym == "->") Ok(TkArrow)
-        else if (sym == "=>") Ok(TkFatArrow)
-        else Ok(TkOp(sym))
-    } else {
-        byteFail(s, "mini-Sidra token")
-    }
+  let b = bytePeek(s);
+  if (isIdentStartByte(b)) {
+    let w = ident(s)?;
+    if (w == "def") Ok(TkDef)
+    else if (w == "let") Ok(TkLet)
+    else if (w == "match") Ok(TkMatch)
+    else Ok(TkIdent(w))
+  } else if (isDigitByte(b)) {
+    let n = uint(s)?;
+    Ok(TkInt(n))
+  } else if (b == 40) { eatChar(s, '(')?; Ok(TkLParen) }
+  else if (b == 41) { eatChar(s, ')')?; Ok(TkRParen) }
+  else if (b == 123) { eatChar(s, '{')?; Ok(TkLBrace) }
+  else if (b == 125) { eatChar(s, '}')?; Ok(TkRBrace) }
+  else if (b == 44) { eatChar(s, ',')?; Ok(TkComma) }
+  else if (b == 58) { eatChar(s, ':')?; Ok(TkColon) }
+  else if (b == 59) { eatChar(s, ';')?; Ok(TkSemi) }
+  else if (b == 46) { eatChar(s, '.')?; Ok(TkDot) }
+  else if (b == 63) { eatChar(s, '?')?; Ok(TkQuestion) }
+  else if (isSymOpByte(b)) {
+    let sym = takeWhile1(isSymOpByte, "operator")(s)?;
+    if (sym == "=") Ok(TkEq)
+    else if (sym == "->") Ok(TkArrow)
+    else if (sym == "=>") Ok(TkFatArrow)
+    else Ok(TkOp(sym))
+  } else {
+    byteFail(s, "mini-Sidra token")
+  }
 }
 
 data MiniType {
-    TyApp(String, Vec MiniType),
+  TyApp(String, Vec MiniType),
 }
 
 data MiniExpr {
-    ExVar(Span, String),
-    ExInt(Span, Int),
-    ExTypeCall(Span, MiniType, Vec MiniExpr),
-    ExUnary(Span, String, MiniExpr),
-    ExField(Span, MiniExpr, String),
-    ExTry(Span, MiniExpr),
-    ExCall(Span, MiniExpr, Vec MiniExpr),
-    ExBin(Span, String, MiniExpr, MiniExpr),
-    ExMatch(Span, MiniExpr, Vec (Int, MiniExpr)),
+  ExVar(Span, String),
+  ExInt(Span, Int),
+  ExTypeCall(Span, MiniType, Vec MiniExpr),
+  ExUnary(Span, String, MiniExpr),
+  ExField(Span, MiniExpr, String),
+  ExTry(Span, MiniExpr),
+  ExCall(Span, MiniExpr, Vec MiniExpr),
+  ExBin(Span, String, MiniExpr, MiniExpr),
+  ExMatch(Span, MiniExpr, Vec (Int, MiniExpr)),
 }
 
 data MiniDecl {
-    DeclLet(Span, String, Option MiniType, MiniExpr),
-    DeclDef(Span, String, MiniType, MiniExpr),
-    DeclExpr(Span, MiniExpr),
-    DeclError(Span),
+  DeclLet(Span, String, Option MiniType, MiniExpr),
+  DeclDef(Span, String, MiniType, MiniExpr),
+  DeclExpr(Span, MiniExpr),
+  DeclError(Span),
 }
 
 def exprSpan(e: MiniExpr): Span = match e {
-    ExVar(sp, _) -> sp,
-    ExInt(sp, _) -> sp,
-    ExTypeCall(sp, _, _) -> sp,
-    ExUnary(sp, _, _) -> sp,
-    ExField(sp, _, _) -> sp,
-    ExTry(sp, _) -> sp,
-    ExCall(sp, _, _) -> sp,
-    ExBin(sp, _, _, _) -> sp,
-    ExMatch(sp, _, _) -> sp,
+  ExVar(sp, _) -> sp,
+  ExInt(sp, _) -> sp,
+  ExTypeCall(sp, _, _) -> sp,
+  ExUnary(sp, _, _) -> sp,
+  ExField(sp, _, _) -> sp,
+  ExTry(sp, _) -> sp,
+  ExCall(sp, _, _) -> sp,
+  ExBin(sp, _, _, _) -> sp,
+  ExMatch(sp, _, _) -> sp,
 }
 
 def renderType(ty: MiniType): String = match ty {
-    TyApp(name, args) ->
-        if (vecLen(args) == 0) name
-        else {
-            let buf = bytesNew();
-            bytesPushStr(buf, name);
-            bytesPushStr(buf, "<");
-            let i = cellNew(0);
-            while (cellGet(i) < vecLen(args)) {
-                let idx = cellGet(i);
-                if (idx > 0) bytesPushStr(buf, ",") else ();
-                bytesPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
-                cellSet(i, idx + 1)
-            };
-            bytesPushStr(buf, ">");
-            bytesToString(buf)
-        },
+  TyApp(name, args) ->
+    if (vecLen(args) == 0) name
+    else {
+      let buf = bytesNew();
+      bytesPushStr(buf, name);
+      bytesPushStr(buf, "<");
+      let i = cellNew(0);
+      while (cellGet(i) < vecLen(args)) {
+        let idx = cellGet(i);
+        if (idx > 0) bytesPushStr(buf, ",") else ();
+        bytesPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
+        cellSet(i, idx + 1)
+      };
+      bytesPushStr(buf, ">");
+      bytesToString(buf)
+    },
 }
 
 def renderExpr(e: MiniExpr): String = match e {
-    ExVar(_, s) -> s,
-    ExInt(_, n) -> intToStr(n),
-    ExTypeCall(_, ty, args) -> {
-        let buf = bytesNew();
-        bytesPushStr(buf, renderType(ty));
-        bytesPushStr(buf, "(");
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(args)) {
-            let idx = cellGet(i);
-            if (idx > 0) bytesPushStr(buf, ",") else ();
-            bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
-            cellSet(i, idx + 1)
-        };
-        bytesPushStr(buf, ")");
-        bytesToString(buf)
-    },
-    ExUnary(_, op, x) -> "(" + op + renderExpr(x) + ")",
-    ExField(_, x, f) -> "(" + renderExpr(x) + "." + f + ")",
-    ExTry(_, x) -> "(" + renderExpr(x) + "?)",
-    ExCall(_, fn, args) -> {
-        let buf = bytesNew();
-        bytesPushStr(buf, "call(");
-        bytesPushStr(buf, renderExpr(fn));
-        let i = cellNew(0);
-        while (cellGet(i) < vecLen(args)) {
-            let idx = cellGet(i);
-            bytesPushStr(buf, ",");
-            bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
-            cellSet(i, idx + 1)
-        };
-        bytesPushStr(buf, ")");
-        bytesToString(buf)
-    },
-    ExBin(_, op, l, r) -> "(" + renderExpr(l) + " " + op + " " + renderExpr(r) + ")",
-    ExMatch(_, scrut, arms) -> "match(" + renderExpr(scrut) + ":" + intToStr(vecLen(arms)) + ")",
+  ExVar(_, s) -> s,
+  ExInt(_, n) -> intToStr(n),
+  ExTypeCall(_, ty, args) -> {
+    let buf = bytesNew();
+    bytesPushStr(buf, renderType(ty));
+    bytesPushStr(buf, "(");
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(args)) {
+      let idx = cellGet(i);
+      if (idx > 0) bytesPushStr(buf, ",") else ();
+      bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+      cellSet(i, idx + 1)
+    };
+    bytesPushStr(buf, ")");
+    bytesToString(buf)
+  },
+  ExUnary(_, op, x) -> "(" + op + renderExpr(x) + ")",
+  ExField(_, x, f) -> "(" + renderExpr(x) + "." + f + ")",
+  ExTry(_, x) -> "(" + renderExpr(x) + "?)",
+  ExCall(_, fn, args) -> {
+    let buf = bytesNew();
+    bytesPushStr(buf, "call(");
+    bytesPushStr(buf, renderExpr(fn));
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(args)) {
+      let idx = cellGet(i);
+      bytesPushStr(buf, ",");
+      bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+      cellSet(i, idx + 1)
+    };
+    bytesPushStr(buf, ")");
+    bytesToString(buf)
+  },
+  ExBin(_, op, l, r) -> "(" + renderExpr(l) + " " + op + " " + renderExpr(r) + ")",
+  ExMatch(_, scrut, arms) -> "match(" + renderExpr(scrut) + ":" + intToStr(vecLen(arms)) + ")",
 }
 
 def asMiniIdent(tk: MiniTok): Option String = match tk {
-    TkIdent(s) -> Some(s),
-    _ -> None,
+  TkIdent(s) -> Some(s),
+  _ -> None,
 }
 
 def asMiniInt(tk: MiniTok): Option Int = match tk {
-    TkInt(n) -> Some(n),
-    _ -> None,
+  TkInt(n) -> Some(n),
+  _ -> None,
 }
 
 // Context-sensitive closing `>` for generic types: splits `>>` / `>>>` via `pushToken`!
 def eatClosingGt(s: TokCursor MiniTok): Result Span ParseFail = match peekTok(s) {
-    Some(e) -> match e.kind {
-        TkOp(sym) ->
-            if (sym == ">") {
-                let _ = bumpTok(s)?;
-                Ok(e.span)
-            } else if (strLen(sym) >= 2 && strByteAt(sym, 0) == 62) {
-                let _ = bumpTok(s)?;
-                let firstGt = Span { fileId: e.span.fileId, start: e.span.start, end: e.span.start + 1 };
-                let remSpan = Span { fileId: e.span.fileId, start: e.span.start + 1, end: e.span.end };
-                let remSym = ptrSliceFromStr(sym, 1, strLen(sym) - 1);
-                pushToken(s, TokEntry { kind: TkOp(remSym), span: remSpan, hadNewline: false });
-                Ok(firstGt)
-            } else {
-                expectTok(s, TkOp(">"), "close generic type argument list with `>`")
-            },
-        _ -> expectTok(s, TkOp(">"), "close generic type argument list with `>`"),
-    },
-    None -> expectTok(s, TkOp(">"), "close generic type argument list with `>`"),
+  Some(e) -> match e.kind {
+    TkOp(sym) ->
+      if (sym == ">") {
+        let _ = bumpTok(s)?;
+        Ok(e.span)
+      } else if (strLen(sym) >= 2 && strByteAt(sym, 0) == 62) {
+        let _ = bumpTok(s)?;
+        let firstGt = Span { fileId: e.span.fileId, start: e.span.start, end: e.span.start + 1 };
+        let remSpan = Span { fileId: e.span.fileId, start: e.span.start + 1, end: e.span.end };
+        let remSym = ptrSliceFromStr(sym, 1, strLen(sym) - 1);
+        pushToken(s, TokEntry { kind: TkOp(remSym), span: remSpan, hadNewline: false });
+        Ok(firstGt)
+      } else {
+        expectTok(s, TkOp(">"), "close generic type argument list with `>`")
+      },
+    _ -> expectTok(s, TkOp(">"), "close generic type argument list with `>`"),
+  },
+  None -> expectTok(s, TkOp(">"), "close generic type argument list with `>`"),
 }
 
 def parseMiniType(s: TokCursor MiniTok): Result MiniType ParseFail = {
-    let (_, name) = expectMatchTok(s, asMiniIdent, "type name", "expected a type constructor name")?;
-    if (atTok(s, TkOp("<"))) {
-        let _ = eatTok(s, TkOp("<"))?;
-        let args = sepBy1Vec(parseMiniType, skipTok(TkComma))(s)?;
-        let _ = eatClosingGt(s)?;
-        Ok(TyApp(name, args))
-    } else {
-        let empty: Vec MiniType = manyVec(fail("none"))(s)?;
-        Ok(TyApp(name, empty))
-    }
+  let (_, name) = expectMatchTok(s, asMiniIdent, "type name", "expected a type constructor name")?;
+  if (atTok(s, TkOp("<"))) {
+    let _ = eatTok(s, TkOp("<"))?;
+    let args = sepBy1Vec(parseMiniType, skipTok(TkComma))(s)?;
+    let _ = eatClosingGt(s)?;
+    Ok(TyApp(name, args))
+  } else {
+    let empty: Vec MiniType = manyVec(fail("none"))(s)?;
+    Ok(TyApp(name, empty))
+  }
 }
 
 // Dynamic operator precedence lookup (supports arbitrary custom symbolic operators)
 def lookupInfix(sym: String): InfixInfo String =
-    if (sym == "|>") InfixInfo { op: sym, prec: 2, rightAssoc: false }
-    else if (sym == "||") InfixInfo { op: sym, prec: 3, rightAssoc: false }
-    else if (sym == "&&") InfixInfo { op: sym, prec: 4, rightAssoc: false }
-    else if (sym == "<|>") InfixInfo { op: sym, prec: 5, rightAssoc: true }
-    else if (sym == "==" || sym == "!=") InfixInfo { op: sym, prec: 6, rightAssoc: false }
-    else if (sym == "<" || sym == ">" || sym == "<=" || sym == ">=") InfixInfo { op: sym, prec: 7, rightAssoc: false }
-    else if (sym == "<<" || sym == ">>") InfixInfo { op: sym, prec: 10, rightAssoc: false }
-    else if (sym == "+" || sym == "-") InfixInfo { op: sym, prec: 11, rightAssoc: false }
-    else if (sym == "*" || sym == "/") InfixInfo { op: sym, prec: 12, rightAssoc: false }
-    else if (sym == "^" || sym == "**") InfixInfo { op: sym, prec: 14, rightAssoc: true }
-    else InfixInfo { op: sym, prec: 9, rightAssoc: false }
+  if (sym == "|>") InfixInfo { op: sym, prec: 2, rightAssoc: false }
+  else if (sym == "||") InfixInfo { op: sym, prec: 3, rightAssoc: false }
+  else if (sym == "&&") InfixInfo { op: sym, prec: 4, rightAssoc: false }
+  else if (sym == "<|>") InfixInfo { op: sym, prec: 5, rightAssoc: true }
+  else if (sym == "==" || sym == "!=") InfixInfo { op: sym, prec: 6, rightAssoc: false }
+  else if (sym == "<" || sym == ">" || sym == "<=" || sym == ">=") InfixInfo { op: sym, prec: 7, rightAssoc: false }
+  else if (sym == "<<" || sym == ">>") InfixInfo { op: sym, prec: 10, rightAssoc: false }
+  else if (sym == "+" || sym == "-") InfixInfo { op: sym, prec: 11, rightAssoc: false }
+  else if (sym == "*" || sym == "/") InfixInfo { op: sym, prec: 12, rightAssoc: false }
+  else if (sym == "^" || sym == "**") InfixInfo { op: sym, prec: 14, rightAssoc: true }
+  else InfixInfo { op: sym, prec: 9, rightAssoc: false }
 
 def parseMiniInfixOp(s: TokCursor MiniTok): Result (InfixInfo String) ParseFail = match peekTok(s) {
-    Some(e) -> match e.kind {
-        TkOp(sym) -> {
-            let _ = bumpTok(s)?;
-            Ok(lookupInfix(sym))
-        },
-        _ -> expectTokIf_fail(s),
+  Some(e) -> match e.kind {
+    TkOp(sym) -> {
+      let _ = bumpTok(s)?;
+      Ok(lookupInfix(sym))
     },
-    None -> expectTokIf_fail(s),
+    _ -> expectTokIf_fail(s),
+  },
+  None -> expectTokIf_fail(s),
 }
 
 def expectTokIf_fail(s: TokCursor MiniTok): Result (InfixInfo String) ParseFail =
-    fail("binary operator")(s)
+  fail("binary operator")(s)
 
 def parseTypeCallPrimary(s: TokCursor MiniTok): Result MiniExpr ParseFail = {
-    let start = mark(s);
-    let ty = parseMiniType(s)?;
-    match ty {
-        TyApp(_, args) -> if (vecLen(args) == 0) fail("generic type call")(s) else Ok(()),
-    }?;
-    let _ = sameLine(tok(TkLParen), "same-line '('")(s)?;
-    commit(s);
-    let callArgs = sepByVec(parseMiniExpr, skipTok(TkComma))(s)?;
-    let _ = expectTok(s, TkRParen, "close call arguments with `)`")?;
-    Ok(ExTypeCall(spanFrom(s, start), ty, callArgs))
+  let start = mark(s);
+  let ty = parseMiniType(s)?;
+  match ty {
+    TyApp(_, args) -> if (vecLen(args) == 0) fail("generic type call")(s) else Ok(()),
+  }?;
+  let _ = sameLine(tok(TkLParen), "same-line '('")(s)?;
+  commit(s);
+  let callArgs = sepByVec(parseMiniExpr, skipTok(TkComma))(s)?;
+  let _ = expectTok(s, TkRParen, "close call arguments with `)`")?;
+  Ok(ExTypeCall(spanFrom(s, start), ty, callArgs))
 }
 
 def parseMatchArm(s: TokCursor MiniTok): Result (Int, MiniExpr) ParseFail = {
-    let (_, pat) = expectMatchTok(s, asMiniInt, "integer pattern", "write `<int> -> <expr>`")?;
-    commit(s);
-    let _ = expectTok(s, TkArrow, "match arms use `->`, not `=>`")?;
-    let body = parseMiniExpr(s)?;
-    Ok((pat, body))
+  let (_, pat) = expectMatchTok(s, asMiniInt, "integer pattern", "write `<int> -> <expr>`")?;
+  commit(s);
+  let _ = expectTok(s, TkArrow, "match arms use `->`, not `=>`")?;
+  let body = parseMiniExpr(s)?;
+  Ok((pat, body))
 }
 
 def parseMiniPrimary(s: TokCursor MiniTok): Result MiniExpr ParseFail = {
-    if (atTok(s, TkOp("-")) || atTok(s, TkOp("!"))) {
-        let start = mark(s);
-        let tokE = bumpTok(s)?;
-        let sym = match tokE.kind { TkOp(op) -> op, _ -> "-" };
-        // Unary binds tighter than binary ops (`minPrec = 15`), while postfix `.field`/`()`/`?` binds inside `operand`!
-        let operand = prattPrec(15, parseMiniPrimary, parseMiniPostfix, parseMiniInfixOp, combineMiniBin)(s)?;
-        Ok(ExUnary(spanFrom(s, start), sym, operand))
-    } else if (atTok(s, TkMatch)) {
-        let start = mark(s);
-        let _ = eatTok(s, TkMatch)?;
-        commit(s);
-        let scrut = parseMiniExpr(s)?;
-        let _ = expectTok(s, TkLBrace, "open match arms with `{`")?;
-        let arms = sepEndByVec(parseMatchArm, skipTok(TkComma))(s)?;
-        let _ = expectTok(s, TkRBrace, "close match expression with `}`")?;
-        Ok(ExMatch(spanFrom(s, start), scrut, arms))
-    } else if (atTok(s, TkLParen)) {
-        delimited(tok(TkLParen), tok(TkRParen), parseMiniExpr, "close parenthesized expression with `)`")(s)
-    } else if (atTokIf(s, (tk) -> match tk { TkInt(_) -> true, _ -> false })) {
-        let (sp, n) = matchTok(s, asMiniInt, "integer literal")?;
-        Ok(ExInt(sp, n))
-    } else {
-        // Speculatively try `Foo<T>(args)` (with `pushToken` `>>` splitting!); on failure, rewind cleanly including `pushed`!
-        let varP: TokParser MiniTok MiniExpr = (sc: TokCursor MiniTok) -> {
-            let (sp, name) = expectMatchTok(sc, asMiniIdent, "expression", "expected an identifier, literal, or `(`")?;
-            Ok(ExVar(sp, name))
-        };
-        (backtrack(parseTypeCallPrimary) <|> varP)(s)
-    }
+  if (atTok(s, TkOp("-")) || atTok(s, TkOp("!"))) {
+    let start = mark(s);
+    let tokE = bumpTok(s)?;
+    let sym = match tokE.kind { TkOp(op) -> op, _ -> "-" };
+    // Unary binds tighter than binary ops (`minPrec = 15`), while postfix `.field`/`()`/`?` binds inside `operand`!
+    let operand = prattPrec(15, parseMiniPrimary, parseMiniPostfix, parseMiniInfixOp, combineMiniBin)(s)?;
+    Ok(ExUnary(spanFrom(s, start), sym, operand))
+  } else if (atTok(s, TkMatch)) {
+    let start = mark(s);
+    let _ = eatTok(s, TkMatch)?;
+    commit(s);
+    let scrut = parseMiniExpr(s)?;
+    let _ = expectTok(s, TkLBrace, "open match arms with `{`")?;
+    let arms = sepEndByVec(parseMatchArm, skipTok(TkComma))(s)?;
+    let _ = expectTok(s, TkRBrace, "close match expression with `}`")?;
+    Ok(ExMatch(spanFrom(s, start), scrut, arms))
+  } else if (atTok(s, TkLParen)) {
+    delimited(tok(TkLParen), tok(TkRParen), parseMiniExpr, "close parenthesized expression with `)`")(s)
+  } else if (atTokIf(s, (tk) -> match tk { TkInt(_) -> true, _ -> false })) {
+    let (sp, n) = matchTok(s, asMiniInt, "integer literal")?;
+    Ok(ExInt(sp, n))
+  } else {
+    // Speculatively try `Foo<T>(args)` (with `pushToken` `>>` splitting!); on failure, rewind cleanly including `pushed`!
+    let varP: TokParser MiniTok MiniExpr = (sc: TokCursor MiniTok) -> {
+      let (sp, name) = expectMatchTok(sc, asMiniIdent, "expression", "expected an identifier, literal, or `(`")?;
+      Ok(ExVar(sp, name))
+    };
+    (backtrack(parseTypeCallPrimary) <|> varP)(s)
+  }
 }
 
 def parseMiniPostfix(s: TokCursor MiniTok, lhs: MiniExpr): Result (Option MiniExpr) ParseFail = {
-    // Newline-sensitive postfix call: `f(x)\n(y)` does NOT treat `(y)` on next line as a call!
-    if (!hadNewline(s) && atTok(s, TkLParen)) {
-        let _ = eatTok(s, TkLParen)?;
-        commit(s);
-        let args = sepByVec(parseMiniExpr, skipTok(TkComma))(s)?;
-        let endSp = expectTok(s, TkRParen, "close function call arguments with `)`")?;
-        Ok(Some(ExCall(unionSpan(exprSpan(lhs), endSp), lhs, args)))
-    } else if (atTok(s, TkDot)) {
-        let _ = eatTok(s, TkDot)?;
-        commit(s);
-        let (fsp, field) = expectMatchTok(s, asMiniIdent, "field name", "write `expr.field`")?;
-        Ok(Some(ExField(unionSpan(exprSpan(lhs), fsp), lhs, field)))
-    } else if (!hadNewline(s) && atTok(s, TkQuestion)) {
-        let qsp = eatTok(s, TkQuestion)?;
-        Ok(Some(ExTry(unionSpan(exprSpan(lhs), qsp), lhs)))
-    } else {
-        Ok(None)
-    }
+  // Newline-sensitive postfix call: `f(x)\n(y)` does NOT treat `(y)` on next line as a call!
+  if (!hadNewline(s) && atTok(s, TkLParen)) {
+    let _ = eatTok(s, TkLParen)?;
+    commit(s);
+    let args = sepByVec(parseMiniExpr, skipTok(TkComma))(s)?;
+    let endSp = expectTok(s, TkRParen, "close function call arguments with `)`")?;
+    Ok(Some(ExCall(unionSpan(exprSpan(lhs), endSp), lhs, args)))
+  } else if (atTok(s, TkDot)) {
+    let _ = eatTok(s, TkDot)?;
+    commit(s);
+    let (fsp, field) = expectMatchTok(s, asMiniIdent, "field name", "write `expr.field`")?;
+    Ok(Some(ExField(unionSpan(exprSpan(lhs), fsp), lhs, field)))
+  } else if (!hadNewline(s) && atTok(s, TkQuestion)) {
+    let qsp = eatTok(s, TkQuestion)?;
+    Ok(Some(ExTry(unionSpan(exprSpan(lhs), qsp), lhs)))
+  } else {
+    Ok(None)
+  }
 }
 
 def combineMiniBin(lhs: MiniExpr, op: String, rhs: MiniExpr): MiniExpr =
-    ExBin(unionSpan(exprSpan(lhs), exprSpan(rhs)), op, lhs, rhs)
+  ExBin(unionSpan(exprSpan(lhs), exprSpan(rhs)), op, lhs, rhs)
 
 def parseMiniExpr(s: TokCursor MiniTok): Result MiniExpr ParseFail =
-    pratt(parseMiniPrimary, parseMiniPostfix, parseMiniInfixOp, combineMiniBin)(s)
+  pratt(parseMiniPrimary, parseMiniPostfix, parseMiniInfixOp, combineMiniBin)(s)
 
 def parseTypeAnnot(s: TokCursor MiniTok): Result MiniType ParseFail = {
-    let _ = eatTok(s, TkColon)?;
-    commit(s);
-    parseMiniType(s)
+  let _ = eatTok(s, TkColon)?;
+  commit(s);
+  parseMiniType(s)
 }
 
 def parseMiniDecl(s: TokCursor MiniTok): Result MiniDecl ParseFail = {
-    let start = mark(s);
-    if (atTok(s, TkLet)) {
-        let _ = eatTok(s, TkLet)?;
-        commit(s);
-        let (_, name) = expectMatchTok(s, asMiniIdent, "variable name", "write `let <name> = <expr>`")?;
-        let tyOpt = opt(parseTypeAnnot)(s)?;
-        let _ = expectTok(s, TkEq, "write `let " + name + " = <expr>`")?;
-        let rhs = expect(s, parseMiniExpr, "expression", "provide a right-hand side expression after `=`")?;
-        let _ = opt(skipTok(TkSemi))(s)?;
-        Ok(DeclLet(spanFrom(s, start), name, tyOpt, rhs))
-    } else if (atTok(s, TkDef)) {
-        let _ = eatTok(s, TkDef)?;
-        commit(s);
-        let (_, name) = expectMatchTok(s, asMiniIdent, "function name", "write `def <name>: <Type> = <expr>`")?;
-        let _ = expectTok(s, TkColon, "annotate return type with `: <Type>`")?;
-        let retTy = parseMiniType(s)?;
-        let _ = expectTok(s, TkEq, "write `= <body>` after signature")?;
-        let body = expect(s, parseMiniExpr, "expression", "provide function body expression")?;
-        let _ = opt(skipTok(TkSemi))(s)?;
-        Ok(DeclDef(spanFrom(s, start), name, retTy, body))
-    } else {
-        let e = parseMiniExpr(s)?;
-        let _ = opt(skipTok(TkSemi))(s)?;
-        Ok(DeclExpr(spanFrom(s, start), e))
-    }
+  let start = mark(s);
+  if (atTok(s, TkLet)) {
+    let _ = eatTok(s, TkLet)?;
+    commit(s);
+    let (_, name) = expectMatchTok(s, asMiniIdent, "variable name", "write `let <name> = <expr>`")?;
+    let tyOpt = opt(parseTypeAnnot)(s)?;
+    let _ = expectTok(s, TkEq, "write `let " + name + " = <expr>`")?;
+    let rhs = expect(s, parseMiniExpr, "expression", "provide a right-hand side expression after `=`")?;
+    let _ = opt(skipTok(TkSemi))(s)?;
+    Ok(DeclLet(spanFrom(s, start), name, tyOpt, rhs))
+  } else if (atTok(s, TkDef)) {
+    let _ = eatTok(s, TkDef)?;
+    commit(s);
+    let (_, name) = expectMatchTok(s, asMiniIdent, "function name", "write `def <name>: <Type> = <expr>`")?;
+    let _ = expectTok(s, TkColon, "annotate return type with `: <Type>`")?;
+    let retTy = parseMiniType(s)?;
+    let _ = expectTok(s, TkEq, "write `= <body>` after signature")?;
+    let body = expect(s, parseMiniExpr, "expression", "provide function body expression")?;
+    let _ = opt(skipTok(TkSemi))(s)?;
+    Ok(DeclDef(spanFrom(s, start), name, retTy, body))
+  } else {
+    let e = parseMiniExpr(s)?;
+    let _ = opt(skipTok(TkSemi))(s)?;
+    Ok(DeclExpr(spanFrom(s, start), e))
+  }
 }
 
 def parseMiniModuleRecovering(s: TokCursor MiniTok): Result (Vec MiniDecl) ParseFail = {
-    let syncBoundary = skipTok(TkSemi) <|> value((), peek(tok(TkLet) <|> tok(TkDef)));
-    manyVec(recover(parseMiniDecl, syncBoundary, (sp) -> DeclError(sp)))(s)
+  let syncBoundary = skipTok(TkSemi) <|> value((), peek(tok(TkLet) <|> tok(TkDef)));
+  manyVec(recover(parseMiniDecl, syncBoundary, (sp) -> DeclError(sp)))(s)
 }
 
 def renderDeclSummary(d: MiniDecl): String = match d {
-    DeclLet(_, name, Some(ty), e) -> "let " + name + ":" + renderType(ty) + "=" + renderExpr(e),
-    DeclLet(_, name, None, e) -> "let " + name + "=" + renderExpr(e),
-    DeclDef(_, name, ty, e) -> "def " + name + ":" + renderType(ty) + "=" + renderExpr(e),
-    DeclExpr(_, e) -> "expr " + renderExpr(e),
-    DeclError(_) -> "<error>",
+  DeclLet(_, name, Some(ty), e) -> "let " + name + ":" + renderType(ty) + "=" + renderExpr(e),
+  DeclLet(_, name, None, e) -> "let " + name + "=" + renderExpr(e),
+  DeclDef(_, name, ty, e) -> "def " + name + ":" + renderType(ty) + "=" + renderExpr(e),
+  DeclExpr(_, e) -> "expr " + renderExpr(e),
+  DeclError(_) -> "<error>",
 }
 
 def prattGateTerm(s: ByteCursor): Result Int ParseFail = {
-    let _ = char('a')(s)?;
-    Ok(1)
+  let _ = char('a')(s)?;
+  Ok(1)
 }
 
 def prattGateRhsCutTerm(s: ByteCursor): Result Int ParseFail =
-    if (bytePeek(s) == 98) {
-        eatChar(s, 'b')?;
-        commit(s);
-        Ok(2)
-    } else prattGateTerm(s)
+  if (bytePeek(s) == 98) {
+    eatChar(s, 'b')?;
+    commit(s);
+    Ok(2)
+  } else prattGateTerm(s)
 
 def prattGateCutPlus(s: ByteCursor): Result (InfixInfo Int) ParseFail = {
-    let _ = char('+')(s)?;
-    commit(s);
-    Ok(InfixInfo { op: 0, prec: 1, rightAssoc: false })
+  let _ = char('+')(s)?;
+  commit(s);
+  Ok(InfixInfo { op: 0, prec: 1, rightAssoc: false })
 }
 
 def prattGatePlainPlus(s: ByteCursor): Result (InfixInfo Int) ParseFail = {
-    let _ = char('+')(s)?;
-    Ok(InfixInfo { op: 0, prec: 1, rightAssoc: false })
+  let _ = char('+')(s)?;
+  Ok(InfixInfo { op: 0, prec: 1, rightAssoc: false })
 }
 
 def prattGateMixOps(s: ByteCursor): Result (InfixInfo Int) ParseFail =
-    if (bytePeek(s) == 42) {
-        eatChar(s, '*')?;
-        commit(s);
-        Ok(InfixInfo { op: 1, prec: 2, rightAssoc: false })
-    } else prattGatePlainPlus(s)
+  if (bytePeek(s) == 42) {
+    eatChar(s, '*')?;
+    commit(s);
+    Ok(InfixInfo { op: 1, prec: 2, rightAssoc: false })
+  } else prattGatePlainPlus(s)
 
 def prattGatePostStep(s: ByteCursor, x: Int): Result (Option Int) ParseFail =
-    if (bytePeek(s) == 126) {
-        eatChar(s, '~')?;
-        commit(s);
-        Ok(Some(x + 1))
-    } else Ok(None)
+  if (bytePeek(s) == 126) {
+    eatChar(s, '~')?;
+    commit(s);
+    Ok(Some(x + 1))
+  } else Ok(None)
 
 def prattGateCombine(l: Int, _: Int, r: Int): Int = l + r
 
 def prattGateInfixCut(s: ByteCursor): Result Int ParseFail =
-    prattInfix(prattGateTerm, prattGateCutPlus, prattGateCombine)(s)
+  prattInfix(prattGateTerm, prattGateCutPlus, prattGateCombine)(s)
 
 def prattGateInfixPlain(s: ByteCursor): Result Int ParseFail =
-    prattInfix(prattGateTerm, prattGatePlainPlus, prattGateCombine)(s)
+  prattInfix(prattGateTerm, prattGatePlainPlus, prattGateCombine)(s)
 
 def prattGateInfixRhsCut(s: ByteCursor): Result Int ParseFail =
-    prattInfix(prattGateRhsCutTerm, prattGatePlainPlus, prattGateCombine)(s)
+  prattInfix(prattGateRhsCutTerm, prattGatePlainPlus, prattGateCombine)(s)
 
 def prattGateInfixMixPrec(s: ByteCursor): Result Int ParseFail =
-    prattInfix(prattGateTerm, prattGateMixOps, prattGateCombine)(s)
+  prattInfix(prattGateTerm, prattGateMixOps, prattGateCombine)(s)
 
 def prattGateFullPost(s: ByteCursor): Result Int ParseFail =
-    pratt(prattGateTerm, prattGatePostStep, prattGatePlainPlus, prattGateCombine)(s)
+  pratt(prattGateTerm, prattGatePostStep, prattGatePlainPlus, prattGateCombine)(s)
 
 def main(): Void = {
-    // 1. Sidra-native direct-style `?` rules + combinators + ordinary `def` mutual recursion
-    let bindingsP = (s: ByteCursor) -> {
-        skipSpaces(s)?;
-        sepEndByVec(parseBinding, skipSymbol(";"))(s)
-    };
-    assertEqStr("direct_style_bindings", "2:port=8080", match parse(bindingsP, "  host_id = 42; port = 8080; ") {
-        Ok(v) -> intToStr(vecLen(v)) + ":" + vecGetOr(v, 1, ""),
-        Err(e) -> formatParseError(e),
-    });
+  // 1. Sidra-native direct-style `?` rules + combinators + ordinary `def` mutual recursion
+  let bindingsP = (s: ByteCursor) -> {
+    skipSpaces(s)?;
+    sepEndByVec(parseBinding, skipSymbol(";"))(s)
+  };
+  assertEqStr("direct_style_bindings", "2:port=8080", match parse(bindingsP, "  host_id = 42; port = 8080; ") {
+    Ok(v) -> intToStr(vecLen(v)) + ":" + vecGetOr(v, 1, ""),
+    Err(e) -> formatParseError(e),
+  });
 
-    let sexprP = (s: ByteCursor) -> {
-        skipSpaces(s)?;
-        parseSExpr(s)
-    };
-    assertEqStr("mutual_def_recursion", "(define (square x) (mul x x))", match parse(sexprP, " (define (square x) (mul x x)) ") {
-        Ok(e) -> renderSExpr(e),
-        Err(err) -> formatParseError(err),
-    });
+  let sexprP = (s: ByteCursor) -> {
+    skipSpaces(s)?;
+    parseSExpr(s)
+  };
+  assertEqStr("mutual_def_recursion", "(define (square x) (mul x x))", match parse(sexprP, " (define (square x) (mul x x)) ") {
+    Ok(e) -> renderSExpr(e),
+    Err(err) -> formatParseError(err),
+  });
 
-    // 2. chainl1 & chainr1 expression combinators
-    let lp = skipSymbol("(");
-    let rp = skipSymbol(")");
-    let addOp = value((a: Int, b: Int) -> a + b, skipSymbol("+"))
-        <|> value((a: Int, b: Int) -> a - b, skipSymbol("-"));
-    let mulOp = value((a: Int, b: Int) -> a * b, skipSymbol("*"))
-        <|> value((a: Int, b: Int) -> a / b, skipSymbol("/"));
-    let powOp = value((a: Int, b: Int) -> powInt(a, b), skipSymbol("^"));
-    let exprP = fix((selfExpr) -> {
-        let atom = lexeme(decInt) <|> between(lp, rp, selfExpr);
-        let power = chainr1(atom, powOp);
-        let term = chainl1(power, mulOp);
-        chainl1(term, addOp)
-    });
-    assertEqStr("expr_chainl1_chainr1", "529", match parse(preceded(skipSpaces, exprP), "  10 - 3 - 2 + 2 ^ 3 ^ 2 + (1 + 2) * 4") {
-        Ok(v) -> intToStr(v),
-        Err(e) -> formatParseError(e),
-    });
+  // 2. chainl1 & chainr1 expression combinators
+  let lp = skipSymbol("(");
+  let rp = skipSymbol(")");
+  let addOp = value((a: Int, b: Int) -> a + b, skipSymbol("+"))
+    <|> value((a: Int, b: Int) -> a - b, skipSymbol("-"));
+  let mulOp = value((a: Int, b: Int) -> a * b, skipSymbol("*"))
+    <|> value((a: Int, b: Int) -> a / b, skipSymbol("/"));
+  let powOp = value((a: Int, b: Int) -> powInt(a, b), skipSymbol("^"));
+  let exprP = fix((selfExpr) -> {
+    let atom = lexeme(decInt) <|> between(lp, rp, selfExpr);
+    let power = chainr1(atom, powOp);
+    let term = chainl1(power, mulOp);
+    chainl1(term, addOp)
+  });
+  assertEqStr("expr_chainl1_chainr1", "529", match parse(preceded(skipSpaces, exprP), "  10 - 3 - 2 + 2 ^ 3 ^ 2 + (1 + 2) * 4") {
+    Ok(v) -> intToStr(v),
+    Err(e) -> formatParseError(e),
+  });
 
-    // 3. `commit` / `cut`, `withHint`, `near:`, and sharp 1D Sidra diagnostics
-    let letRule = (s: ByteCursor) -> {
-        eatSymbol(s, "let")?;
-        commit(s);
-        let name = lex(s, ident)?;
-        expectSymbol(s, "=", "write `let name = <int>`")?;
-        let rhs = expect(s, lexeme(decInt), "integer", "integer literal required after `=`")?;
-        Ok((name, rhs))
-    };
-    let varRule = (s: ByteCursor) -> {
-        eatSymbol(s, "var")?;
-        let name = lex(s, ident)?;
-        eatSymbol(s, "=")?;
-        let rhs = lex(s, decInt)?;
-        Ok((name, rhs))
-    };
-    assertEqStr("cut_1d_diag_hint", "cutOk", match parseNamed(letRule <|> varRule, "test.dsl", "let x = oops") {
-        Ok(_) -> "unexpected-ok",
-        Err(e) -> {
-            let msg = formatParseError(e);
-            if (e.line == 1
-                && e.col == 9
-                && e.nearText == "oops"
-                && strContains(msg, "test.dsl:1:9: error[parse]: expected integer, found 'o'")
-                && strContains(msg, "near: oops")
-                && strContains(msg, "hint: integer literal required after `=`")) "cutOk"
-            else msg
-        },
-    });
+  // 3. `commit` / `cut`, `withHint`, `near:`, and sharp 1D Sidra diagnostics
+  let letRule = (s: ByteCursor) -> {
+    eatSymbol(s, "let")?;
+    commit(s);
+    let name = lex(s, ident)?;
+    expectSymbol(s, "=", "write `let name = <int>`")?;
+    let rhs = expect(s, lexeme(decInt), "integer", "integer literal required after `=`")?;
+    Ok((name, rhs))
+  };
+  let varRule = (s: ByteCursor) -> {
+    eatSymbol(s, "var")?;
+    let name = lex(s, ident)?;
+    eatSymbol(s, "=")?;
+    let rhs = lex(s, decInt)?;
+    Ok((name, rhs))
+  };
+  assertEqStr("cut_1d_diag_hint", "cutOk", match parseNamed(letRule <|> varRule, "test.dsl", "let x = oops") {
+    Ok(_) -> "unexpected-ok",
+    Err(e) -> {
+      let msg = formatParseError(e);
+      if (e.line == 1
+        && e.col == 9
+        && e.nearText == "oops"
+        && strContains(msg, "test.dsl:1:9: error[parse]: expected integer, found 'o'")
+        && strContains(msg, "near: oops")
+        && strContains(msg, "hint: integer literal required after `=`")) "cutOk"
+      else msg
+    },
+  });
 
-    // 4. `backtrack` overrides `commit` / `cut`, plus multi-line line/col accuracy
-    let tryBranch = backtrack((s: ByteCursor) -> {
-        eatTag(s, "ab")?;
-        commit(s);
-        eatTag(s, "cd")
-    }) <|> skipTag("abef");
-    assertEqStr("backtrack_overrides_commit", "tryOk", match parse(tryBranch, "abef") {
-        Ok(_) -> "tryOk",
-        Err(e) -> formatParseError(e),
-    });
+  // 4. `backtrack` overrides `commit` / `cut`, plus multi-line line/col accuracy
+  let tryBranch = backtrack((s: ByteCursor) -> {
+    eatTag(s, "ab")?;
+    commit(s);
+    eatTag(s, "cd")
+  }) <|> skipTag("abef");
+  assertEqStr("backtrack_overrides_commit", "tryOk", match parse(tryBranch, "abef") {
+    Ok(_) -> "tryOk",
+    Err(e) -> formatParseError(e),
+  });
 
-    let multiLineP = sepBy1(lexeme(decInt), skipSymbol(","));
-    assertEqStr("multiline_err", "mlErrOk", match parseNamed(multiLineP, "nums.txt", "1,\n2,\n3!") {
-        Ok(_) -> "unexpected-ok",
-        Err(e) -> if (e.line == 3 && e.col == 2 && e.expected == "end of input") "mlErrOk" else formatParseError(e),
-    });
+  let multiLineP = sepBy1(lexeme(decInt), skipSymbol(","));
+  assertEqStr("multiline_err", "mlErrOk", match parseNamed(multiLineP, "nums.txt", "1,\n2,\n3!") {
+    Ok(_) -> "unexpected-ok",
+    Err(e) -> if (e.line == 3 && e.col == 2 && e.expected == "end of input") "mlErrOk" else formatParseError(e),
+  });
 
-    // 5. `quotedString` (fast SIMD unescaped + RFC 8259 escapes + UTF-16 surrogate pair)
-    assertEqStr("quoted_fast", "hello world", match parse(quotedString, "\"hello world\"") { Ok(s) -> s, Err(_) -> "err" });
-    assertEqStr("quoted_escapes", "escOk", match parse(quotedString, "\"a\\nb\\t\\u0041\"") {
-        Ok(s) -> if (strLen(s) == 5 && strByteAt(s, 1) == 10 && strByteAt(s, 3) == 9 && strByteAt(s, 4) == 65) "escOk" else "escBad",
-        Err(_) -> "escErr",
-    });
-    assertEqStr("quoted_surrogate_pair", "4:240", match parse(quotedString, "\"\\uD83D\\uDE80\"") {
-        Ok(s) -> intToStr(strLen(s)) + ":" + intToStr(strByteAt(s, 0)),
-        Err(_) -> "surrErr",
-    });
+  // 5. `quotedString` (fast SIMD unescaped + RFC 8259 escapes + UTF-16 surrogate pair)
+  assertEqStr("quoted_fast", "hello world", match parse(quotedString, "\"hello world\"") { Ok(s) -> s, Err(_) -> "err" });
+  assertEqStr("quoted_escapes", "escOk", match parse(quotedString, "\"a\\nb\\t\\u0041\"") {
+    Ok(s) -> if (strLen(s) == 5 && strByteAt(s, 1) == 10 && strByteAt(s, 3) == 9 && strByteAt(s, 4) == 65) "escOk" else "escBad",
+    Err(_) -> "escErr",
+  });
+  assertEqStr("quoted_surrogate_pair", "4:240", match parse(quotedString, "\"\\uD83D\\uDE80\"") {
+    Ok(s) -> intToStr(strLen(s)) + ":" + intToStr(strByteAt(s, 0)),
+    Err(_) -> "surrErr",
+  });
 
-    // 6. Numbers, spans, streaming folds, Vec repetition, lookahead, O(1) byteTable
-    let numTupleP = (s: ByteCursor) -> {
-        let a = lex(s, decInt64)?;
-        eatTag(s, "0x")?;
-        let b = lex(s, hexInt)?;
-        let c = lex(s, floatLit)?;
-        Ok(i64ToStr(a) + ":" + intToStr(b) + ":" + (if (c > 3.13 && c < 3.15) "pi" else "bad"))
-    };
-    assertEqStr("numbers", "-5000000000:255:pi", match parse(numTupleP, "-5000000000 0xFF 3.14") {
-        Ok(s) -> s,
-        Err(e) -> formatParseError(e),
-    });
+  // 6. Numbers, spans, streaming folds, Vec repetition, lookahead, O(1) byteTable
+  let numTupleP = (s: ByteCursor) -> {
+    let a = lex(s, decInt64)?;
+    eatTag(s, "0x")?;
+    let b = lex(s, hexInt)?;
+    let c = lex(s, floatLit)?;
+    Ok(i64ToStr(a) + ":" + intToStr(b) + ":" + (if (c > 3.13 && c < 3.15) "pi" else "bad"))
+  };
+  assertEqStr("numbers", "-5000000000:255:pi", match parse(numTupleP, "-5000000000 0xFF 3.14") {
+    Ok(s) -> s,
+    Err(e) -> formatParseError(e),
+  });
 
-    let sumP = foldSepBy(lexeme(uint), skipSymbol(","), () -> 0, (acc, x) -> acc + x);
-    assertEqStr("foldSepBy", "100", match parse(sumP, "10, 20, 30, 40") { Ok(v) -> intToStr(v), Err(_) -> "err" });
+  let sumP = foldSepBy(lexeme(uint), skipSymbol(","), () -> 0, (acc, x) -> acc + x);
+  assertEqStr("foldSepBy", "100", match parse(sumP, "10, 20, 30, 40") { Ok(v) -> intToStr(v), Err(_) -> "err" });
 
-    let vecP = sepByVec(lexeme(ident), skipSymbol(";"));
-    assertEqStr("sepByVec", "3:beta", match parse(vecP, "alpha; beta; gamma") {
-        Ok(v) -> intToStr(vecLen(v)) + ":" + vecGetOr(v, 1, ""),
-        Err(_) -> "err",
-    });
+  let vecP = sepByVec(lexeme(ident), skipSymbol(";"));
+  assertEqStr("sepByVec", "3:beta", match parse(vecP, "alpha; beta; gamma") {
+    Ok(v) -> intToStr(vecLen(v)) + ":" + vecGetOr(v, 1, ""),
+    Err(_) -> "err",
+  });
 
-    let spanP = (s: ByteCursor) -> {
-        skipSpaces(s)?;
-        spanned(recognize((sc: ByteCursor) -> {
-            let _ = ident(sc)?;
-            eatChar(sc, ':')?;
-            let _ = takeWhile1(isDigitByte, "digits")(sc)?;
-            Ok(())
-        }))(s)
-    };
-    assertEqStr("spanned_recognize", "2..6=k:99", match parse(spanP, "  k:99") {
-        Ok(Spanned { span, value: v }) -> intToStr(span.start) + ".." + intToStr(span.end) + "=" + v,
-        Err(_) -> "err",
-    });
+  let spanP = (s: ByteCursor) -> {
+    skipSpaces(s)?;
+    spanned(recognize((sc: ByteCursor) -> {
+      let _ = ident(sc)?;
+      eatChar(sc, ':')?;
+      let _ = takeWhile1(isDigitByte, "digits")(sc)?;
+      Ok(())
+    }))(s)
+  };
+  assertEqStr("spanned_recognize", "2..6=k:99", match parse(spanP, "  k:99") {
+    Ok(Spanned { span, value: v }) -> intToStr(span.start) + ".." + intToStr(span.end) + "=" + v,
+    Err(_) -> "err",
+  });
 
-    let kwIf = (s: ByteCursor) -> {
-        let w = tag("if")(s)?;
-        notFollowedBy(satisfyByte((b) -> b >= 97 && b <= 122, "letter"), "word boundary")(s)?;
-        Ok(w)
-    };
-    assertEqStr("notFollowedBy", "ifdef", match parse(kwIf <|> ident, "ifdef") { Ok(s) -> s, Err(_) -> "err" });
+  let kwIf = (s: ByteCursor) -> {
+    let w = tag("if")(s)?;
+    notFollowedBy(satisfyByte((b) -> b >= 97 && b <= 122, "letter"), "word boundary")(s)?;
+    Ok(w)
+  };
+  assertEqStr("notFollowedBy", "ifdef", match parse(kwIf <|> ident, "ifdef") { Ok(s) -> s, Err(_) -> "err" });
 
-    let dispP = byteTable(fail("token"), [
-        (43, value("plus", skipByte(43))),
-        (45, value("minus", skipByte(45))),
-        (42, value("star", skipByte(42))),
-    ]);
-    assertEqStr("byteTable", "3", match parse(sepBy(dispP, skipSpaces1), "+ - *") {
-        Ok(xs) -> intToStr(listLenIter(xs)),
-        Err(_) -> "err",
-    });
+  let dispP = byteTable(fail("token"), [
+    (43, value("plus", skipByte(43))),
+    (45, value("minus", skipByte(45))),
+    (42, value("star", skipByte(42))),
+  ]);
+  assertEqStr("byteTable", "3", match parse(sepBy(dispP, skipSpaces1), "+ - *") {
+    Ok(xs) -> intToStr(listLenIter(xs)),
+    Err(_) -> "err",
+  });
 
-    assertEqStr("parsePartial_oneOf", "3@3", match parsePartial(count(3, oneOf("abc")), "abczzz") {
-        Ok((xs, nextOff)) -> intToStr(listLenIter(xs)) + "@" + intToStr(nextOff),
-        Err(_) -> "err",
-    });
+  assertEqStr("parsePartial_oneOf", "3@3", match parsePartial(count(3, oneOf("abc")), "abczzz") {
+    Ok((xs, nextOff)) -> intToStr(listLenIter(xs)) + "@" + intToStr(nextOff),
+    Err(_) -> "err",
+  });
 
-    // 7. Full nested JSON AST verification on `parseJsonDoc`
-    let sampleJson = "{\"name\":\"sidra\",\"ver\":2,\"ok\":true,\"none\":null,\"arr\":[1,2.5,\"hi\\n\"]}";
-    let parsecOut = match parse(parseJsonDoc, sampleJson) {
-        Ok(VObj(Cons(("name", VStr("sidra")), Cons(("ver", VInt(n)), Cons(("ok", VBool(true)), Cons(("none", VNull), Cons(("arr", VArr(Cons(VInt(a0), Cons(VFloat(a1), Cons(VStr(a2), Nil))))), Nil))))))) ->
-            "ok:" + i64ToStr(n) + ":" + i64ToStr(a0) + ":" + floatToStr(a1) + ":" + intToStr(strLen(a2)),
-        Ok(_) -> "wrong-ast",
-        Err(e) -> "ERR:" + formatParseError(e),
-    };
-    assertEqStr("json_equivalence", "ok:2:1:2.5:3", parsecOut);
+  // 7. Full nested JSON AST verification on `parseJsonDoc`
+  let sampleJson = "{\"name\":\"sidra\",\"ver\":2,\"ok\":true,\"none\":null,\"arr\":[1,2.5,\"hi\\n\"]}";
+  let parsecOut = match parse(parseJsonDoc, sampleJson) {
+    Ok(VObj(Cons(("name", VStr("sidra")), Cons(("ver", VInt(n)), Cons(("ok", VBool(true)), Cons(("none", VNull), Cons(("arr", VArr(Cons(VInt(a0), Cons(VFloat(a1), Cons(VStr(a2), Nil))))), Nil))))))) ->
+      "ok:" + i64ToStr(n) + ":" + i64ToStr(a0) + ":" + floatToStr(a1) + ":" + intToStr(strLen(a2)),
+    Ok(_) -> "wrong-ast",
+    Err(e) -> "ERR:" + formatParseError(e),
+  };
+  assertEqStr("json_equivalence", "ok:2:1:2.5:3", parsecOut);
 
-    // 8. SIMD-accelerated scanners: >64B strings, spans, ByteSet LUTs, and takeUntilByte
-    let longInner = "abcdefghijklmnopqrstuvwxyz_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_tail_ok";
-    assertEqStr("quoted_long_simd", longInner, match parse(quotedString, "\"" + longInner + "\"") {
-        Ok(s) -> s,
-        Err(e) -> formatParseError(e),
-    });
-    assertEqStr("quoted_span_escaped", "1..41", match parse(quotedStringSpan, "\"0123456789_0123456789_\\\"escaped\\\"_end_ok\"") {
-        Ok(sp) -> intToStr(sp.start) + ".." + intToStr(sp.end),
-        Err(e) -> formatParseError(e),
-    });
-    assertEqStr("ident_long_simd", longInner, match parse(ident, longInner) {
-        Ok(s) -> s,
-        Err(e) -> formatParseError(e),
-    });
-    assertEqStr("ident_span_simd", "0..72", match parse(identSpan, longInner) {
-        Ok(sp) -> intToStr(sp.start) + ".." + intToStr(sp.end),
-        Err(e) -> formatParseError(e),
-    });
-    let hexTokP = takeWhile1Chars("0123456789abcdefABCDEF", "hex");
-    assertEqStr("byteset_while_simd", "deadbeef0123456789abcdef0123456789ABCDEF", match parsePartial(hexTokP, "deadbeef0123456789abcdef0123456789ABCDEF:rest") {
-        Ok((s, _)) -> s,
-        Err(e) -> formatParseError(e),
-    });
-    assertEqStr("until_byte_simd", "40", match parsePartial(takeUntilByte(10), "0123456789012345678901234567890123456789\nnext") {
-        Ok((s, _)) -> intToStr(strLen(s)),
-        Err(e) -> formatParseError(e),
-    });
+  // 8. SIMD-accelerated scanners: >64B strings, spans, ByteSet LUTs, and takeUntilByte
+  let longInner = "abcdefghijklmnopqrstuvwxyz_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_tail_ok";
+  assertEqStr("quoted_long_simd", longInner, match parse(quotedString, "\"" + longInner + "\"") {
+    Ok(s) -> s,
+    Err(e) -> formatParseError(e),
+  });
+  assertEqStr("quoted_span_escaped", "1..41", match parse(quotedStringSpan, "\"0123456789_0123456789_\\\"escaped\\\"_end_ok\"") {
+    Ok(sp) -> intToStr(sp.start) + ".." + intToStr(sp.end),
+    Err(e) -> formatParseError(e),
+  });
+  assertEqStr("ident_long_simd", longInner, match parse(ident, longInner) {
+    Ok(s) -> s,
+    Err(e) -> formatParseError(e),
+  });
+  assertEqStr("ident_span_simd", "0..72", match parse(identSpan, longInner) {
+    Ok(sp) -> intToStr(sp.start) + ".." + intToStr(sp.end),
+    Err(e) -> formatParseError(e),
+  });
+  let hexTokP = takeWhile1Chars("0123456789abcdefABCDEF", "hex");
+  assertEqStr("byteset_while_simd", "deadbeef0123456789abcdef0123456789ABCDEF", match parsePartial(hexTokP, "deadbeef0123456789abcdef0123456789ABCDEF:rest") {
+    Ok((s, _)) -> s,
+    Err(e) -> formatParseError(e),
+  });
+  assertEqStr("until_byte_simd", "40", match parsePartial(takeUntilByte(10), "0123456789012345678901234567890123456789\nnext") {
+    Ok((s, _)) -> intToStr(strLen(s)),
+    Err(e) -> formatParseError(e),
+  });
 
-    // 9. Clinger IEEE-754 bit-exact fast-path & slow-path equivalence against std.str.parseFloat
-    let floatCases = [
-        "0", "-0", "0.0", "-0.0", "0e100", "-0.0e-50",
-        "3.141592653589793", "-123456.789", "3403.5", "1.5e10", "2.5e-8", "9.99e+21",
-        "9007199254740991", "9007199254740991.0", "9007199254740992.0", "90071992547410000.0",
-        "0.1234567890123456789012345", "1.7976931348623157e308", "5e-324"
-    ];
-    let checkFloats = cellNew(floatCases);
-    while (match cellGet(checkFloats) { Nil -> false, _ -> true }) {
-        match cellGet(checkFloats) {
-            Cons(raw, rest) -> {
-                let gotBits = match parse(floatLit, raw) {
-                    Ok(f) -> i64ToStr(floatToBits64(f)),
-                    Err(e) -> "ERR:" + formatParseError(e),
-                };
-                let expBits = match parseFloat(raw) {
-                    Ok(f) -> i64ToStr(floatToBits64(f)),
-                    Err(e) -> "ERR:" + e,
-                };
-                assertEqStr("floatLit_bits[" + raw + "]", expBits, gotBits);
-                cellSet(checkFloats, rest)
-            },
-            Nil -> (),
-        }
-    };
-    assertEqStr("floatLit_reject_dot", "rej", match parse(floatLit, "12.") { Ok(_) -> "ok", Err(_) -> "rej" });
-    assertEqStr("floatLit_reject_exp", "rej", match parse(floatLit, "12e+") { Ok(_) -> "ok", Err(_) -> "rej" });
-
-    // 10. Compiler-grade Mini-Sidra suite:
-    //   (a) Triple nested `>>>` generic splitting in `Map<String, Vec<Option<Int>>>`
-    //   (b) Speculative generic vs shift/comparison backtracking (`foo < bar >> 1` vs `Vec<Box<Int>>(x)`)
-    //   (c) Newline-sensitive postfix call disambiguation (`f(1, 2)\n(3 + 4)` vs `f(1, 2)(3 + 4)`)
-    //   (d) Dynamic `pratt` precedence (unary `-`, `.field`, `?`, right-assoc `^`, custom `|>`)
-    let miniSrc =
-        "// Header comment with newline\n"
-        + "def build: Map<String, Vec<Option<Int>>> = Vec<Box<Int>>(x)\n"
-        + "let cmp = foo < bar >> 1\n"
-        + "let piped = -obj.calc?(2) + 3 * 2 ^ 3 ^ 1 |> finish\n"
-        + "let a = f(1, 2)\n"
-        + "(3 + 4)\n";
-    let toksRes = tokenize(lexMiniToken, "//", "demo.sdr", miniSrc);
-    match toksRes {
-        Err(e) -> assertEqStr("mini_tokenize", "ok", formatParseError(e)),
-        Ok(toks) -> {
-            match parseTokens(manyVec(parseMiniDecl), miniSrc, toks, "demo.sdr", describeMiniTok) {
-                Err(e) -> assertEqStr("mini_parse", "ok", formatParseError(e)),
-                Ok(decls) -> {
-                    assertEqStr("mini_decl_count", "5", intToStr(vecLen(decls)));
-                    assertEqStr(
-                        "mini_generic_triple_gt",
-                        "def build:Map<String,Vec<Option<Int>>>=Vec<Box<Int>>(x)",
-                        renderDeclSummary(vecGetOr(decls, 0, DeclError(spanNew(0, 0))))
-                    );
-                    assertEqStr(
-                        "mini_backtrack_split_gt",
-                        "let cmp=(foo < (bar >> 1))",
-                        renderDeclSummary(vecGetOr(decls, 1, DeclError(spanNew(0, 0))))
-                    );
-                    assertEqStr(
-                        "mini_pratt_precedence",
-                        "let piped=(((-call(((obj.calc)?),2)) + (3 * (2 ^ (3 ^ 1)))) |> finish)",
-                        renderDeclSummary(vecGetOr(decls, 2, DeclError(spanNew(0, 0))))
-                    );
-                    assertEqStr(
-                        "mini_newline_call_stmt1",
-                        "let a=call(f,1,2)",
-                        renderDeclSummary(vecGetOr(decls, 3, DeclError(spanNew(0, 0))))
-                    );
-                    assertEqStr(
-                        "mini_newline_call_stmt2",
-                        "expr (3 + 4)",
-                        renderDeclSummary(vecGetOr(decls, 4, DeclError(spanNew(0, 0))))
-                    )
-                },
-            }
-        },
-    };
-
-    // (e) Multi-error `recover` + compiler-grade `hint:` on `=>` in `match` & missing RHS
-    let brokenSrc =
-        "let bad1 = ;\n"
-        + "let good1 = 10 + 20;\n"
-        + "def badMatch: Int = match x { 0 => 1 };\n"
-        + "def goodFn: Int = 7 * 6;\n";
-    match tokenize(lexMiniToken, "//", "broken.sdr", brokenSrc) {
-        Err(e) -> assertEqStr("broken_tokenize", "ok", formatParseError(e)),
-        Ok(btoks) -> {
-            let (astOpt, errs) = parseTokensRecovering(parseMiniModuleRecovering, brokenSrc, btoks, "broken.sdr", 0, describeMiniTok);
-            assertEqStr("recover_err_count", "2", intToStr(vecLen(errs)));
-            match astOpt {
-                None -> assertEqStr("recover_partial_ast", "Some", "None"),
-                Some(decls) -> {
-                    assertEqStr("recover_decl_count", "4", intToStr(vecLen(decls)));
-                    assertEqStr("recover_decl0", "<error>", renderDeclSummary(vecGetOr(decls, 0, DeclError(spanNew(0, 0)))));
-                    assertEqStr("recover_decl1", "let good1=(10 + 20)", renderDeclSummary(vecGetOr(decls, 1, DeclError(spanNew(0, 0)))));
-                    assertEqStr("recover_decl2", "<error>", renderDeclSummary(vecGetOr(decls, 2, DeclError(spanNew(0, 0)))));
-                    assertEqStr("recover_decl3", "def goodFn:Int=(7 * 6)", renderDeclSummary(vecGetOr(decls, 3, DeclError(spanNew(0, 0)))))
-                },
-            };
-            let formatted = formatParseErrors(errs);
-            assertEqStr(
-                "recover_diag_hints",
-                "hintsOk",
-                if (strContains(formatted, "broken.sdr:1:12: error[parse]: expected expression, found ';'")
-                    && strContains(formatted, "hint: provide a right-hand side expression after `=`")
-                    && strContains(formatted, "broken.sdr:3:33: error[parse]: expected '->', found '=>'")
-                    && strContains(formatted, "near: =>")
-                    && strContains(formatted, "hint: match arms use `->`, not `=>`")) "hintsOk"
-                else formatted
-            )
-        },
-    };
-
-    // (f) Delimited `{ ... }` block recovery via `manyUntilVec` (closing `}` is NOT eaten by `recover`)
-    let blockSrc = "{ let broken = ; let kept = 99; }";
-    let blockRecoverP = preceded(
-        skipTok(TkLBrace),
-        manyUntilVec(
-            recover(
-                parseMiniDecl,
-                skipTok(TkSemi) <|> value((), peek(tok(TkRBrace))),
-                (sp) -> DeclError(sp)
-            ),
-            skipTok(TkRBrace)
-        )
-    );
-    match tokenize(lexMiniToken, "//", "block.sdr", blockSrc) {
-        Err(e) -> assertEqStr("block_tokenize", "ok", formatParseError(e)),
-        Ok(blToks) -> {
-            let (blOpt, blErrs) = parseTokensRecovering(blockRecoverP, blockSrc, blToks, "block.sdr", 0, describeMiniTok);
-            assertEqStr("block_recover_errs", "1", intToStr(vecLen(blErrs)));
-            match blOpt {
-                None -> assertEqStr("block_recover_ast", "Some", "None"),
-                Some(stmts) -> {
-                    assertEqStr("block_recover_len", "2", intToStr(vecLen(stmts)));
-                    assertEqStr("block_recover_stmt1", "let kept=99", renderDeclSummary(vecGetOr(stmts, 1, DeclError(spanNew(0, 0)))))
-                },
-            }
-        },
-    };
-
-    // (g) v0.2.1 compiler polish: `sepEndBy` rejects `[,]`, `sepEndBy1*`, `prattPostfix`, infix commit, `failAt`
-    let commaListP = between(skipChar('['), skipChar(']'), sepEndBy(decInt, skipChar(',')));
-    let commaVecP = between(skipChar('['), skipChar(']'), sepEndByVec(decInt, skipChar(',')));
-    match parse(commaListP, "[,]") {
-        Ok(_) -> assertEqStr("sepEndBy_reject_lone_comma", "Err", "Ok"),
-        Err(_) -> (),
-    };
-    match parse(commaVecP, "[,]") {
-        Ok(_) -> assertEqStr("sepEndByVec_reject_lone_comma", "Err", "Ok"),
-        Err(_) -> (),
-    };
-    match parse(between(skipChar('['), skipChar(']'), sepEndBy1(decInt, skipChar(','))), "[1,2,]") {
-        Ok(xs) -> assertEqStr("sepEndBy1_trailing", "2", intToStr(listLenIter(xs))),
-        Err(e) -> assertEqStr("sepEndBy1_trailing", "Ok", formatParseError(e)),
-    };
-    match parse(between(skipChar('['), skipChar(']'), sepEndBy1Vec(decInt, skipChar(','))), "[1,2,]") {
-        Ok(xs) -> assertEqStr("sepEndBy1Vec_trailing", "2", intToStr(vecLen(xs))),
-        Err(e) -> assertEqStr("sepEndBy1Vec_trailing", "Ok", formatParseError(e)),
-    };
-    let postP = prattPostfix(
-        ident,
-        (s: ByteCursor, acc: String) ->
-            if (bytePeek(s) == 46) {
-                eatChar(s, '.')?;
-                let fld = ident(s)?;
-                Ok(Some(acc + "." + fld))
-            } else Ok(None)
-    );
-    match parse(postP, "a.b.c") {
-        Ok(v) -> assertEqStr("prattPostfix_dots", "a.b.c", v),
-        Err(e) -> assertEqStr("prattPostfix_dots", "a.b.c", formatParseError(e)),
-    };
-    let infixCommitP = opt(prattInfix(
-        decInt,
-        map(char('+'), (_) -> InfixInfo { op: "+", prec: 1, rightAssoc: false }),
-        (l: Int, _: String, r: Int) -> l + r
-    ));
-    match parse(infixCommitP, "1+") {
-        Ok(_) -> assertEqStr("pratt_infix_commit_err", "Err", "Ok"),
-        Err(_) -> (),
-    };
-    let failAtP: ByteParser Int = (s: ByteCursor) -> {
-        let _ = ident(s)?;
-        failAt(s, 1, "custom target", "check column 2")
-    };
-    match parse(failAtP, "abcd") {
-        Ok(_) -> assertEqStr("failAt_col", "Err", "Ok"),
-        Err(e) -> assertEqStr("failAt_col", "2", intToStr(e.col)),
-    };
-
-    // (h) v0.2.2 regression checks: `failSpan` `[start, end)` + `nearText`, `TokCursor.curMoved` on equal-length `pushed` stack, & `sameLine` at EOF
-    let failSpanP: ByteParser Int = (s: ByteCursor) -> {
-        let _ = takeUntilByte(59)(s)?;
-        failSpan(s, spanNew(4, 15), "!integer literal '-2147483649' out of range", "use Int64")
-    };
-    match parse(failSpanP, "x = -2147483649") {
-        Ok(_) -> assertEqStr("failSpan_range", "Err", "Ok"),
-        Err(e) -> {
-            assertEqStr("failSpan_offset", "4:15", intToStr(e.offset) + ":" + intToStr(e.endOffset));
-            assertEqStr("failSpan_near", "-2147483649", e.nearText)
-        },
-    };
-    match tokenize(lexMiniToken, "//", "split.sdr", "abc") {
-        Err(e) -> assertEqStr("split_tokenize", "ok", formatParseError(e)),
-        Ok(stoks) -> {
-            let splitOne = (s: TokCursor MiniTok) -> {
-                let e = bumpTok(s)?;
-                match e.kind {
-                    TkIdent(w) ->
-                        if (w == "abc") {
-                            pushToken(s, TokEntry {
-                                kind: TkIdent("bc"),
-                                span: Span { fileId: 0, start: 1, end: 3 },
-                                hadNewline: false,
-                            });
-                            Ok("abc")
-                        } else Ok(w),
-                    _ -> fail("ident")(s),
-                }
-            };
-            let splitScenario = (s: TokCursor MiniTok) -> {
-                let raw = bumpTok(s)?;
-                pushToken(s, raw);
-                let items = many(splitOne)(s)?;
-                let eofSame = sameLine(ok(77), "same line")(s)?;
-                Ok(intToStr(listLenIter(items)) + ":" + intToStr(eofSame))
-            };
-            match parseTokens(splitScenario, "abc", stoks, "split.sdr", describeMiniTok) {
-                Ok(summary) -> assertEqStr("tok_curMoved_and_eof_sameLine", "2:77", summary),
-                Err(e) -> assertEqStr("tok_curMoved_and_eof_sameLine", "2:77", formatParseError(e)),
-            }
-        },
-    };
-    let bracketInts: ByteParser (List Int) = (s: ByteCursor) -> {
-        eatChar(s, '[')?;
-        commit(s);
-        let (xs, _) = sepEndByUntil(lexeme(decInt), lexeme(skipChar(',')), lexeme(char(']')))(s)?;
-        Ok(xs)
-    };
-    match parse(bracketInts, "[10, 20, ]") {
-        Ok(xs) -> assertEqStr("sepEndByUntil_trailing", "2", intToStr(listLenIter(xs))),
-        Err(e) -> assertEqStr("sepEndByUntil_trailing", "Ok", formatParseError(e)),
-    };
-    match parse(bracketInts, "[,]") {
-        Ok(_) -> assertEqStr("sepEndByUntil_lone_comma", "Err", "Ok"),
-        Err(e) -> assertEqStr("sepEndByUntil_lone_comma", "integer", e.expected),
-    };
-    match parse(bracketInts, "[10, +]") {
-        Ok(_) -> assertEqStr("sepEndByUntil_bad_elem", "Err", "Ok"),
-        Err(e) -> assertEqStr("sepEndByUntil_bad_elem", "integer", e.expected),
-    };
-    match parse(bracketInts, "[10 20]") {
-        Ok(_) -> assertEqStr("sepEndByUntil_missing_sep", "Err", "Ok"),
-        Err(e) -> assertEqStr("sepEndByUntil_missing_sep", "']'", e.expected),
-    };
-
-    // (i) v0.2.3 regression checks: `ctxDiagsRev(ctx)`, sub-token & zero-width `failSpan`,
-    //     same-span kind-only `pushToken` `curMoved`, and `sepEndByUntil*` item `commit` propagation
-    let emptyCtx: CursorCtx = cellGet(newByteCursor("", "x", 1).ctx);
-    assertEqStr("ctx_diagsRev_accessor", "0", intToStr(listLenIter(ctxDiagsRev(emptyCtx))));
-    assertEqStr("ctx_aux_default_nil", "yes:-1:-1", (match emptyCtx.aux { AuxNil -> "yes", _ -> "no" }) + ":" + intToStr(ctxErrEnd(emptyCtx)) + ":" + intToStr(ctxFurthestEnd(emptyCtx)));
-
-    let wordEnt = TokEntry { kind: "word", span: spanFile(1, 0, 4), hadNewline: false };
-    let wordCur = newTokCursor("word", arrayFreeze(arrayNew(1, wordEnt)), "file", 1, (x: String) -> x);
-    commit(wordCur);
-    let _: Result Int ParseFail = failSpan(wordCur, spanFile(1, 0, 2), "explicit", "");
-    let subErr = finishErrorFor(wordCur);
-    assertEqStr("failSpan_sub_tok", "0:2:wo", intToStr(subErr.offset) + ":" + intToStr(subErr.endOffset) + ":" + subErr.nearText);
-    let _: Result Int ParseFail = failSpan(wordCur, spanFile(1, 0, 0), "explicit", "");
-    let zwErr = finishErrorFor(wordCur);
-    assertEqStr("failSpan_zero_tok", "0:0:", intToStr(zwErr.offset) + ":" + intToStr(zwErr.endOffset) + ":" + zwErr.nearText);
-    let altSpanCur = newByteCursor("word", "file", 1);
-    let firstSpanP: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "first", "");
-    let secondSpanP: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "second", "hint2");
-    let _ = (backtrack(firstSpanP) <|> secondSpanP)(altSpanCur);
-    let altSpanErr = finishErrorFor(altSpanCur);
-    assertEqStr("failSpan_alt_sync", "second:0:2:wo", altSpanErr.expected + ":" + intToStr(altSpanErr.offset) + ":" + intToStr(altSpanErr.endOffset) + ":" + altSpanErr.nearText);
-
-    let reclassCur = newTokCursor("abc", arrayFreeze(arrayNew(1, TokEntry { kind: "abc", span: spanFile(1, 0, 3), hadNewline: true })), "expr", 1, (x: String) -> x);
-    let reclassStep = (c: TokCursor String) -> {
-        let ent = bumpTok(c)?;
-        if (ent.kind == "abc") pushToken(c, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true }) else ();
-        Ok(ent.kind)
-    };
-    match many(reclassStep)(reclassCur) {
-        Ok(xs) -> assertEqStr("tok_reclassify_same_span_many", "2", intToStr(listLenIter(xs))),
-        Err(_) -> assertEqStr("tok_reclassify_same_span_many", "2", "Err"),
-    };
-
-    let cutItem: ByteParser Int = (s: ByteCursor) -> {
-        let _ = char('a')(s)?;
-        commit(s);
-        Ok(1)
-    };
-    let cutFallback = value(9, tag("a,?"));
-    match parse(value(1, sepEndByUntil(cutItem, char(','), char(']'))) <|> cutFallback, "a,?") {
-        Ok(n) -> assertEqStr("sepEndByUntil_item_commit", "err@2", intToStr(n)),
-        Err(e) -> assertEqStr("sepEndByUntil_item_commit", "err@2", "err@" + intToStr(e.offset)),
-    };
-    match parse(value(1, sepEndByUntilVec(cutItem, char(','), char(']'))) <|> cutFallback, "a,?") {
-        Ok(n) -> assertEqStr("sepEndByUntilVec_item_commit", "err@2", intToStr(n)),
-        Err(e) -> assertEqStr("sepEndByUntilVec_item_commit", "err@2", "err@" + intToStr(e.offset)),
-    };
-
-    // (j) v0.2.4+ regression checks:
-    //     1. Exact `TokCursor.lastEnd: Cell Int` & `curSave` `TokSnap t` signature
-    //     2. `failSpan` leaves `CursorCtx.errExpected`/`furthestExpected` untouched & plain `fail` preserves arbitrary control-byte labels
-    //     3. `newTokCursorLazy` fetches tokens strictly on demand without upfront array copies
-    let compatEnt = TokEntry { kind: "word", span: spanNew(0, 4), hadNewline: false };
-    let compatCur = newTokCursor("word", arrayFreeze(arrayNew(1, compatEnt)), "file", 1, (x: String) -> x);
-    let explicitSnap: TokSnap String = curSave(compatCur);
-    let _ = bumpTok(compatCur);
-    let lastEndInt: Int = cellGet(compatCur.lastEnd);
-    assertEqStr("tok_lastEnd_cell_int", "4", intToStr(lastEndInt));
-    curRestore(compatCur, explicitSnap);
-    assertEqStr("tok_explicit_snap_restore", "0", intToStr(curOffset(compatCur)));
-
-    let spanDiagCur = newByteCursor("word", "f", 1);
-    let _: Result Int ParseFail = failSpan(spanDiagCur, spanFile(1, 0, 2), "identifier", "");
-    let spanDiagState = cellGet(spanDiagCur.ctx);
-    assertEqStr("ctx_errExpected_untouched", "identifier:10", spanDiagState.errExpected + ":" + intToStr(strLen(spanDiagState.errExpected)));
-    assertEqStr("ctx_furthestExpected_untouched", "identifier:10", spanDiagState.furthestExpected + ":" + intToStr(strLen(spanDiagState.furthestExpected)));
-
-    let rawCtrlBuf = bytesNew();
-    bytesPushByte(rawCtrlBuf, 31);
-    bytesPushByte(rawCtrlBuf, 29);
-    bytesPushStr(rawCtrlBuf, "2");
-    bytesPushByte(rawCtrlBuf, 31);
-    bytesPushStr(rawCtrlBuf, "identifier");
-    let rawCtrlLabel = bytesToString(rawCtrlBuf);
-    let plainFailCur = newByteCursor("word", "f", 1);
-    let _: Result Int ParseFail = fail(rawCtrlLabel)(plainFailCur);
-    let plainFailErr = finishErrorFor(plainFailCur);
-    assertEqStr(
-        "plain_fail_preserves_ctrl_label",
-        "yes:1",
-        (if (plainFailErr.expected == rawCtrlLabel) "yes" else "no") + ":" + intToStr(plainFailErr.endOffset)
-    );
-
-    let lazyReads = cellNew(0);
-    let lazyCur = newTokCursorLazy(
-        "",
-        1000,
-        4000,
-        (idx: Int) -> {
-            cellSet(lazyReads, cellGet(lazyReads) + 1);
-            TokEntry {
-                kind: "t" + intToStr(idx),
-                span: spanFile(1, idx * 4, idx * 4 + 3),
-                hadNewline: idx > 0,
-            }
-        },
-        "lazy.sdr",
-        1,
-        (x: String) -> x
-    );
-    let _ = bumpTok(lazyCur);
-    let _ = bumpTok(lazyCur);
-    assertEqStr("lazy_tok_cursor_reads", "8:4", intToStr(curOffset(lazyCur)) + ":" + intToStr(cellGet(lazyReads)));
-
-    // (k) v0.2.5 regression checks:
-    //     1. 4-field `ByteCursor`, 8-field `TokCursor`, and 10-method `Cursor` instance compatibility
-    //     2. Raw `(idx, lastEnd, pushed)` snapshot values, A/B branch `curMoved`, 2047+ push loops, and `count >= 1048576` lazy streams
-    //     3. Low-level `ctxFailSpan` & `ctxFailAt` explicit-end synchronization
-    let rawOrigin = newByteCursor("x", "f", 1);
-    let rawByteCur = ByteCursor { src: "x", len: 1, pos: cellNew(0), ctx: rawOrigin.ctx };
-    assertEqStr("v021_byte_ctor_4fields", "0", intToStr(curOffset(rawByteCur)));
-
-    let rawTokArr = arrayFreeze(arrayNew(1, TokEntry { kind: "word", span: spanNew(0, 4), hadNewline: false }));
-    let rawTokCur = TokCursor {
-        src: "word",
-        tokens: rawTokArr,
-        count: 1,
-        eofOff: 4,
-        idx: cellNew(0),
-        lastEnd: cellNew(0),
-        pushed: cellNew(Nil),
-        pushStamps: cellNew(Nil),
-        nextStamp: cellNew(intToI64(0)),
-        ctx: newByteCursor("word", "file", 1).ctx,
-        describeTok: (x: String) -> x,
-        fetchTok: None,
-    };
-    let _ = bumpTok(rawTokCur);
-    assertEqStr("v030_tok_ctor_fields", "4", intToStr(curLastEnd(rawTokCur)));
-
-    let wrapCur = CustomSpecInput { inner: newByteCursor("word", "file", 1) };
-    let _: Result Int ParseFail = fail("identifier")(wrapCur);
-    assertEqStr("v021_custom_cursor_10methods", "identifier", finishErrorFor(wrapCur).expected);
-
-    let abCur = newTokCursor("x", arrayFreeze(arrayNew(1, TokEntry { kind: "x", span: spanNew(0, 1), hadNewline: false })), "f", 1, (x: String) -> x);
-    let _ = bumpTok(abCur);
-    let abBase = curSave(abCur);
-    pushToken(abCur, TokEntry { kind: "A", span: spanNew(0, 1), hadNewline: false });
-    let abLeft: TokSnap String = curSave(abCur);
-    assertEqStr("snap_raw_idx_unpacked", "1:1:1", intToStr(cellGet(abCur.idx)) + ":" + intToStr(abLeft.idx) + ":" + intToStr(tokSnapIdx(abLeft)));
-    curRestore(abCur, abBase);
-    pushToken(abCur, TokEntry { kind: "B", span: spanNew(0, 1), hadNewline: false });
-    assertEqStr("snap_branch_ab_moved", "true", if (curMoved(abCur, abLeft)) "true" else "false");
-    curRestore(abCur, abLeft);
-    assertEqStr("snap_branch_restore_a", "true", if (atTok(abCur, "A")) "true" else "false");
-
-    let loopCur = newTokCursor("x", arrayFreeze(arrayNew(1, TokEntry { kind: "x", span: spanNew(0, 1), hadNewline: false })), "f", 1, (x: String) -> x);
-    let _ = bumpTok(loopCur);
-    pushToken(loopCur, TokEntry { kind: "before", span: spanNew(0, 1), hadNewline: false });
-    let loopSaved = curSave(loopCur);
-    let loopI = cellNew(0);
-    while (cellGet(loopI) < 2047) {
-        let _ = bumpTok(loopCur);
-        pushToken(loopCur, TokEntry { kind: "after", span: spanNew(0, 1), hadNewline: false });
-        cellSet(loopI, cellGet(loopI) + 1)
-    };
-    assertEqStr("snap_2047_no_wrap", "true:true", (if (atTok(loopCur, "after")) "true" else "false") + ":" + (if (curMoved(loopCur, loopSaved)) "true" else "false"));
-
-    let bigLazyCur = newTokCursorLazy(
-        "",
-        1048576,
-        1048576,
-        (i: Int) -> TokEntry { kind: if (i == 0) "A" else "stop", span: spanNew(i, i + 1), hadNewline: false },
-        "f",
-        1,
-        (x: String) -> x
-    );
-    let _ = bumpTok(bigLazyCur);
-    pushToken(bigLazyCur, TokEntry { kind: "A", span: spanNew(0, 1), hadNewline: false });
-    let bigStep = (q: TokCursor String) ->
-        if (atTok(q, "stop")) fail("A or B")(q)
-        else {
-            let e = bumpTok(q)?;
-            if (e.kind == "A") pushToken(q, TokEntry { kind: "B", span: spanNew(0, 1), hadNewline: false }) else ();
-            Ok(e.kind)
+  // 9. Clinger IEEE-754 bit-exact fast-path & slow-path equivalence against std.str.parseFloat
+  let floatCases = [
+    "0", "-0", "0.0", "-0.0", "0e100", "-0.0e-50",
+    "3.141592653589793", "-123456.789", "3403.5", "1.5e10", "2.5e-8", "9.99e+21",
+    "9007199254740991", "9007199254740991.0", "9007199254740992.0", "90071992547410000.0",
+    "0.1234567890123456789012345", "1.7976931348623157e308", "5e-324"
+  ];
+  let checkFloats = cellNew(floatCases);
+  while (match cellGet(checkFloats) { Nil -> false, _ -> true }) {
+    match cellGet(checkFloats) {
+      Cons(raw, rest) -> {
+        let gotBits = match parse(floatLit, raw) {
+          Ok(f) -> i64ToStr(floatToBits64(f)),
+          Err(e) -> "ERR:" + formatParseError(e),
         };
-    match many(bigStep)(bigLazyCur) {
-        Ok(xs) -> assertEqStr("lazy_1048576_many", "2:stop", intToStr(listLenIter(xs)) + ":" + (if (atTok(bigLazyCur, "B")) "B" else "stop")),
-        Err(_) -> assertEqStr("lazy_1048576_many", "2:stop", "err"),
-    };
+        let expBits = match parseFloat(raw) {
+          Ok(f) -> i64ToStr(floatToBits64(f)),
+          Err(e) -> "ERR:" + e,
+        };
+        assertEqStr("floatLit_bits[" + raw + "]", expBits, gotBits);
+        cellSet(checkFloats, rest)
+      },
+      Nil -> (),
+    }
+  };
+  assertEqStr("floatLit_reject_dot", "rej", match parse(floatLit, "12.") { Ok(_) -> "ok", Err(_) -> "rej" });
+  assertEqStr("floatLit_reject_exp", "rej", match parse(floatLit, "12e+") { Ok(_) -> "ok", Err(_) -> "rej" });
 
-    let lowSpanCur = newByteCursor("word", "x", 1);
-    let _: Result Int ParseFail = ctxFailSpan(lowSpanCur.ctx, 0, 4, "word", "");
-    let lowSpanErr = finishErrorFor(lowSpanCur);
-    assertEqStr("ctxFailSpan_direct", "word:0:4:word", lowSpanErr.expected + ":" + intToStr(lowSpanErr.offset) + ":" + intToStr(lowSpanErr.endOffset) + ":" + lowSpanErr.nearText);
+  // 10. Compiler-grade Mini-Sidra suite:
+  //   (a) Triple nested `>>>` generic splitting in `Map<String, Vec<Option<Int>>>`
+  //   (b) Speculative generic vs shift/comparison backtracking (`foo < bar >> 1` vs `Vec<Box<Int>>(x)`)
+  //   (c) Newline-sensitive postfix call disambiguation (`f(1, 2)\n(3 + 4)` vs `f(1, 2)(3 + 4)`)
+  //   (d) Dynamic `pratt` precedence (unary `-`, `.field`, `?`, right-assoc `^`, custom `|>`)
+  let miniSrc =
+    "// Header comment with newline\n"
+    + "def build: Map<String, Vec<Option<Int>>> = Vec<Box<Int>>(x)\n"
+    + "let cmp = foo < bar >> 1\n"
+    + "let piped = -obj.calc?(2) + 3 * 2 ^ 3 ^ 1 |> finish\n"
+    + "let a = f(1, 2)\n"
+    + "(3 + 4)\n";
+  let toksRes = tokenize(lexMiniToken, "//", "demo.sdr", miniSrc);
+  match toksRes {
+    Err(e) -> assertEqStr("mini_tokenize", "ok", formatParseError(e)),
+    Ok(toks) -> {
+      match parseTokens(manyVec(parseMiniDecl), miniSrc, toks, "demo.sdr", describeMiniTok) {
+        Err(e) -> assertEqStr("mini_parse", "ok", formatParseError(e)),
+        Ok(decls) -> {
+          assertEqStr("mini_decl_count", "5", intToStr(vecLen(decls)));
+          assertEqStr(
+            "mini_generic_triple_gt",
+            "def build:Map<String,Vec<Option<Int>>>=Vec<Box<Int>>(x)",
+            renderDeclSummary(vecGetOr(decls, 0, DeclError(spanNew(0, 0))))
+          );
+          assertEqStr(
+            "mini_backtrack_split_gt",
+            "let cmp=(foo < (bar >> 1))",
+            renderDeclSummary(vecGetOr(decls, 1, DeclError(spanNew(0, 0))))
+          );
+          assertEqStr(
+            "mini_pratt_precedence",
+            "let piped=(((-call(((obj.calc)?),2)) + (3 * (2 ^ (3 ^ 1)))) |> finish)",
+            renderDeclSummary(vecGetOr(decls, 2, DeclError(spanNew(0, 0))))
+          );
+          assertEqStr(
+            "mini_newline_call_stmt1",
+            "let a=call(f,1,2)",
+            renderDeclSummary(vecGetOr(decls, 3, DeclError(spanNew(0, 0))))
+          );
+          assertEqStr(
+            "mini_newline_call_stmt2",
+            "expr (3 + 4)",
+            renderDeclSummary(vecGetOr(decls, 4, DeclError(spanNew(0, 0))))
+          )
+        },
+      }
+    },
+  };
 
-    let mixSpanCur = newByteCursor("word", "x", 1);
-    let _: Result Int ParseFail = failSpan(mixSpanCur, spanFile(1, 0, 4), "first", "");
-    let _: Result Int ParseFail = ctxFailAt(mixSpanCur.ctx, 1, "next", "");
-    let mixSpanErr = finishErrorFor(mixSpanCur);
-    assertEqStr("ctxFailAt_clears_span", "next:1:2:ord", mixSpanErr.expected + ":" + intToStr(mixSpanErr.offset) + ":" + intToStr(mixSpanErr.endOffset) + ":" + mixSpanErr.nearText);
+  // (e) Multi-error `recover` + compiler-grade `hint:` on `=>` in `match` & missing RHS
+  let brokenSrc =
+    "let bad1 = ;\n"
+    + "let good1 = 10 + 20;\n"
+    + "def badMatch: Int = match x { 0 => 1 };\n"
+    + "def goodFn: Int = 7 * 6;\n";
+  match tokenize(lexMiniToken, "//", "broken.sdr", brokenSrc) {
+    Err(e) -> assertEqStr("broken_tokenize", "ok", formatParseError(e)),
+    Ok(btoks) -> {
+      let (astOpt, errs) = parseTokensRecovering(parseMiniModuleRecovering, brokenSrc, btoks, "broken.sdr", 0, describeMiniTok);
+      assertEqStr("recover_err_count", "2", intToStr(vecLen(errs)));
+      match astOpt {
+        None -> assertEqStr("recover_partial_ast", "Some", "None"),
+        Some(decls) -> {
+          assertEqStr("recover_decl_count", "4", intToStr(vecLen(decls)));
+          assertEqStr("recover_decl0", "<error>", renderDeclSummary(vecGetOr(decls, 0, DeclError(spanNew(0, 0)))));
+          assertEqStr("recover_decl1", "let good1=(10 + 20)", renderDeclSummary(vecGetOr(decls, 1, DeclError(spanNew(0, 0)))));
+          assertEqStr("recover_decl2", "<error>", renderDeclSummary(vecGetOr(decls, 2, DeclError(spanNew(0, 0)))));
+          assertEqStr("recover_decl3", "def goodFn:Int=(7 * 6)", renderDeclSummary(vecGetOr(decls, 3, DeclError(spanNew(0, 0)))))
+        },
+      };
+      let formatted = formatParseErrors(errs);
+      assertEqStr(
+        "recover_diag_hints",
+        "hintsOk",
+        if (strContains(formatted, "broken.sdr:1:12: error[parse]: expected expression, found ';'")
+          && strContains(formatted, "hint: provide a right-hand side expression after `=`")
+          && strContains(formatted, "broken.sdr:3:33: error[parse]: expected '->', found '=>'")
+          && strContains(formatted, "near: =>")
+          && strContains(formatted, "hint: match arms use `->`, not `=>`")) "hintsOk"
+        else formatted
+      )
+    },
+  };
 
-    // (l) v0.2.6 regression checks:
-    //     1. Non-unique `describeTok` (`(_) -> "identifier"`) still detects kind-only `pushToken` progress via 64-bit push stamps
-    //     2. Zero-eviction metadata retention across 1,000+ `failSpan` contexts and 8,192+ `newTokCursorEof`/`newTokCursorLazy` cursors
-    let nonUniqRoot = TokEntry { kind: "abc", span: spanFile(1, 0, 3), hadNewline: true };
-    let nonUniqCur = newTokCursor("abc", arrayFreeze(arrayNew(1, nonUniqRoot)), "expr", 1, (_: String) -> "identifier");
-    let _ = bumpTok(nonUniqCur);
-    pushToken(nonUniqCur, nonUniqRoot);
-    let nonUniqSnap = curSave(nonUniqCur);
-    let _ = bumpTok(nonUniqCur);
-    pushToken(nonUniqCur, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true });
-    assertEqStr("nonunique_desc_moved", "true", if (curMoved(nonUniqCur, nonUniqSnap)) "true" else "false");
-    curRestore(nonUniqCur, nonUniqSnap);
-    assertEqStr("nonunique_desc_restore_unmoved", "false", if (curMoved(nonUniqCur, nonUniqSnap)) "true" else "false");
-    let nonUniqSplit = (c: TokCursor String) -> {
-        let ent = bumpTok(c)?;
-        if (ent.kind == "abc") pushToken(c, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true }) else ();
-        Ok(ent.kind)
-    };
-    match many(nonUniqSplit)(nonUniqCur) {
-        Ok(xs) -> assertEqStr("nonunique_desc_many", "2:3", intToStr(listLenIter(xs)) + ":" + intToStr(curOffset(nonUniqCur))),
-        Err(_) -> assertEqStr("nonunique_desc_many", "2:3", "err"),
-    };
+  // (f) Delimited `{ ... }` block recovery via `manyUntilVec` (closing `}` is NOT eaten by `recover`)
+  let blockSrc = "{ let broken = ; let kept = 99; }";
+  let blockRecoverP = preceded(
+    skipTok(TkLBrace),
+    manyUntilVec(
+      recover(
+        parseMiniDecl,
+        skipTok(TkSemi) <|> value((), peek(tok(TkRBrace))),
+        (sp) -> DeclError(sp)
+      ),
+      skipTok(TkRBrace)
+    )
+  );
+  match tokenize(lexMiniToken, "//", "block.sdr", blockSrc) {
+    Err(e) -> assertEqStr("block_tokenize", "ok", formatParseError(e)),
+    Ok(blToks) -> {
+      let (blOpt, blErrs) = parseTokensRecovering(blockRecoverP, blockSrc, blToks, "block.sdr", 0, describeMiniTok);
+      assertEqStr("block_recover_errs", "1", intToStr(vecLen(blErrs)));
+      match blOpt {
+        None -> assertEqStr("block_recover_ast", "Some", "None"),
+        Some(stmts) -> {
+          assertEqStr("block_recover_len", "2", intToStr(vecLen(stmts)));
+          assertEqStr("block_recover_stmt1", "let kept=99", renderDeclSummary(vecGetOr(stmts, 1, DeclError(spanNew(0, 0)))))
+        },
+      }
+    },
+  };
 
-    let heldSpanFirst = newByteCursor("word", "first", 1);
-    let _: Result Int ParseFail = failSpan(heldSpanFirst, spanNew(0, 4), "word", "");
-    let heldSpanBefore = (finishErrorFor(heldSpanFirst)).endOffset;
-    let hsIdx = cellNew(0);
-    while (cellGet(hsIdx) < 1024) {
-        let other = newByteCursor("word", "other", 2);
-        let _: Result Int ParseFail = failSpan(other, spanNew(0, 4), "word", "");
-        cellSet(hsIdx, cellGet(hsIdx) + 1)
-    };
-    let heldSpanAfter = (finishErrorFor(heldSpanFirst)).endOffset;
-    assertEqStr("held_span_no_eviction", "4:4", intToStr(heldSpanBefore) + ":" + intToStr(heldSpanAfter));
+  // (g) v0.2.1 compiler polish: `sepEndBy` rejects `[,]`, `sepEndBy1*`, `prattPostfix`, infix commit, `failAt`
+  let commaListP = between(skipChar('['), skipChar(']'), sepEndBy(decInt, skipChar(',')));
+  let commaVecP = between(skipChar('['), skipChar(']'), sepEndByVec(decInt, skipChar(',')));
+  match parse(commaListP, "[,]") {
+    Ok(_) -> assertEqStr("sepEndBy_reject_lone_comma", "Err", "Ok"),
+    Err(_) -> (),
+  };
+  match parse(commaVecP, "[,]") {
+    Ok(_) -> assertEqStr("sepEndByVec_reject_lone_comma", "Err", "Ok"),
+    Err(_) -> (),
+  };
+  match parse(between(skipChar('['), skipChar(']'), sepEndBy1(decInt, skipChar(','))), "[1,2,]") {
+    Ok(xs) -> assertEqStr("sepEndBy1_trailing", "2", intToStr(listLenIter(xs))),
+    Err(e) -> assertEqStr("sepEndBy1_trailing", "Ok", formatParseError(e)),
+  };
+  match parse(between(skipChar('['), skipChar(']'), sepEndBy1Vec(decInt, skipChar(','))), "[1,2,]") {
+    Ok(xs) -> assertEqStr("sepEndBy1Vec_trailing", "2", intToStr(vecLen(xs))),
+    Err(e) -> assertEqStr("sepEndBy1Vec_trailing", "Ok", formatParseError(e)),
+  };
+  let postP = prattPostfix(
+    ident,
+    (s: ByteCursor, acc: String) ->
+      if (bytePeek(s) == 46) {
+        eatChar(s, '.')?;
+        let fld = ident(s)?;
+        Ok(Some(acc + "." + fld))
+      } else Ok(None)
+  );
+  match parse(postP, "a.b.c") {
+    Ok(v) -> assertEqStr("prattPostfix_dots", "a.b.c", v),
+    Err(e) -> assertEqStr("prattPostfix_dots", "a.b.c", formatParseError(e)),
+  };
+  let infixCommitP = opt(prattInfix(
+    decInt,
+    map(char('+'), (_) -> InfixInfo { op: "+", prec: 1, rightAssoc: false }),
+    (l: Int, _: String, r: Int) -> l + r
+  ));
+  match parse(infixCommitP, "1+") {
+    Ok(_) -> assertEqStr("pratt_infix_commit_err", "Err", "Ok"),
+    Err(_) -> (),
+  };
+  let failAtP: ByteParser Int = (s: ByteCursor) -> {
+    let _ = ident(s)?;
+    failAt(s, 1, "custom target", "check column 2")
+  };
+  match parse(failAtP, "abcd") {
+    Ok(_) -> assertEqStr("failAt_col", "Err", "Ok"),
+    Err(e) -> assertEqStr("failAt_col", "2", intToStr(e.col)),
+  };
 
-    let emptyToks: ImmArray (TokEntry String) = arrayFreeze(arrayNew(0, nonUniqRoot));
-    let heldEofCur = newTokCursorEof("", emptyToks, 23, "keep", 1, (x: String) -> x);
-    let heldLazyCur = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "keep", 1, (x: String) -> x);
-    let htIdx = cellNew(0);
-    while (cellGet(htIdx) < 8500) {
-        let _ = newTokCursorEof("", emptyToks, 23, "other", 2, (x: String) -> x);
-        let _ = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "other", 2, (x: String) -> x);
-        cellSet(htIdx, cellGet(htIdx) + 1)
-    };
-    assertEqStr("held_eof_and_lazy_no_eviction", "23:23", intToStr(curOffset(heldEofCur)) + ":" + intToStr(curOffset(heldLazyCur)));
-
-    // (m) v0.3.0 regression checks:
-    //     1. Simultaneous live snapshots (`left` = A, `right` = B, `third` = C) at identical span/newline/description never overwrite each other
-    //     2. `curSave` inside `many` element parser after `pushToken` never aliases an outer `many` snapshot
-    let dsWord = (k: String) -> TokEntry { kind: k, span: spanNew(0, 1), hadNewline: false };
-    let dsCur = newTokCursor("x", arrayFreeze(arrayNew(1, dsWord("x"))), "file", 1, (_: String) -> "identifier");
-    let _ = bumpTok(dsCur);
-    pushToken(dsCur, dsWord("A"));
-    let dsLeft = curSave(dsCur);
-    let _ = bumpTok(dsCur);
-    pushToken(dsCur, dsWord("B"));
-    assertEqStr("dual_snap_before_save_b", "true", if (curMoved(dsCur, dsLeft)) "true" else "false");
-    let dsRight = curSave(dsCur);
-    assertEqStr(
-        "dual_snap_after_save_b",
-        "true:true",
-        (if (curMoved(dsCur, dsLeft)) "true" else "false") + ":" + (if (!curMoved(dsCur, dsRight)) "true" else "false")
-    );
-    let _ = bumpTok(dsCur);
-    pushToken(dsCur, dsWord("C"));
-    let dsThird = curSave(dsCur);
-    assertEqStr(
-        "triple_snap_distinct",
-        "true:true:true",
-        (if (curMoved(dsCur, dsLeft)) "true" else "false")
-        + ":" + (if (curMoved(dsCur, dsRight)) "true" else "false")
-        + ":" + (if (!curMoved(dsCur, dsThird)) "true" else "false")
-    );
-    curRestore(dsCur, dsLeft);
-    assertEqStr(
-        "dual_snap_restored_a",
-        "true:true:true",
-        (if (atTok(dsCur, "A")) "true" else "false")
-        + ":" + (if (curMoved(dsCur, dsRight)) "true" else "false")
-        + ":" + (if (curMoved(dsCur, dsThird)) "true" else "false")
-    );
-    let dsStep = (q: TokCursor String) -> {
-        let e = bumpTok(q)?;
-        if (e.kind == "A") {
-            pushToken(q, dsWord("B"));
-            let _ = curSave(q);
-            ()
-        } else ();
-        Ok(e.kind)
-    };
-    match many(dsStep)(dsCur) {
-        Ok(xs) -> assertEqStr("dual_snap_many_complete", "2:false", intToStr(listLenIter(xs)) + ":" + (if (atTok(dsCur, "B")) "true" else "false")),
-        Err(_) -> assertEqStr("dual_snap_many_complete", "2:false", "err"),
-    };
-
-    // (n) v0.3.1 regression checks:
-    //     1. Strict O(1) `pushToken` / `curSave` / `curRestore` / `curMoved` at depth 512 (`describeTok` called 0 times!)
-    //     2. `withHint` / `label` / `expect` preserve the winning branch's explicit `endOffset` & `nearText` at equal failure offset
-    let descCalls = cellNew(0);
-    let deepCur = newTokCursor(
-        "x",
-        arrayFreeze(arrayNew(1, dsWord("x"))),
-        "f",
-        1,
-        (_: String) -> {
-            cellSet(descCalls, cellGet(descCalls) + 1);
-            "identifier"
+  // (h) v0.2.2 regression checks: `failSpan` `[start, end)` + `nearText`, `TokCursor.curMoved` on equal-length `pushed` stack, & `sameLine` at EOF
+  let failSpanP: ByteParser Int = (s: ByteCursor) -> {
+    let _ = takeUntilByte(59)(s)?;
+    failSpan(s, spanNew(4, 15), "!integer literal '-2147483649' out of range", "use Int64")
+  };
+  match parse(failSpanP, "x = -2147483649") {
+    Ok(_) -> assertEqStr("failSpan_range", "Err", "Ok"),
+    Err(e) -> {
+      assertEqStr("failSpan_offset", "4:15", intToStr(e.offset) + ":" + intToStr(e.endOffset));
+      assertEqStr("failSpan_near", "-2147483649", e.nearText)
+    },
+  };
+  match tokenize(lexMiniToken, "//", "split.sdr", "abc") {
+    Err(e) -> assertEqStr("split_tokenize", "ok", formatParseError(e)),
+    Ok(stoks) -> {
+      let splitOne = (s: TokCursor MiniTok) -> {
+        let e = bumpTok(s)?;
+        match e.kind {
+          TkIdent(w) ->
+            if (w == "abc") {
+              pushToken(s, TokEntry {
+                kind: TkIdent("bc"),
+                span: Span { fileId: 0, start: 1, end: 3 },
+                hadNewline: false,
+              });
+              Ok("abc")
+            } else Ok(w),
+          _ -> fail("ident")(s),
         }
-    );
-    let dk = cellNew(0);
-    while (cellGet(dk) < 512) {
-        pushToken(deepCur, dsWord("p"));
-        cellSet(dk, cellGet(dk) + 1)
+      };
+      let splitScenario = (s: TokCursor MiniTok) -> {
+        let raw = bumpTok(s)?;
+        pushToken(s, raw);
+        let items = many(splitOne)(s)?;
+        let eofSame = sameLine(ok(77), "same line")(s)?;
+        Ok(intToStr(listLenIter(items)) + ":" + intToStr(eofSame))
+      };
+      match parseTokens(splitScenario, "abc", stoks, "split.sdr", describeMiniTok) {
+        Ok(summary) -> assertEqStr("tok_curMoved_and_eof_sameLine", "2:77", summary),
+        Err(e) -> assertEqStr("tok_curMoved_and_eof_sameLine", "2:77", formatParseError(e)),
+      }
+    },
+  };
+  let bracketInts: ByteParser (List Int) = (s: ByteCursor) -> {
+    eatChar(s, '[')?;
+    commit(s);
+    let (xs, _) = sepEndByUntil(lexeme(decInt), lexeme(skipChar(',')), lexeme(char(']')))(s)?;
+    Ok(xs)
+  };
+  match parse(bracketInts, "[10, 20, ]") {
+    Ok(xs) -> assertEqStr("sepEndByUntil_trailing", "2", intToStr(listLenIter(xs))),
+    Err(e) -> assertEqStr("sepEndByUntil_trailing", "Ok", formatParseError(e)),
+  };
+  match parse(bracketInts, "[,]") {
+    Ok(_) -> assertEqStr("sepEndByUntil_lone_comma", "Err", "Ok"),
+    Err(e) -> assertEqStr("sepEndByUntil_lone_comma", "integer", e.expected),
+  };
+  match parse(bracketInts, "[10, +]") {
+    Ok(_) -> assertEqStr("sepEndByUntil_bad_elem", "Err", "Ok"),
+    Err(e) -> assertEqStr("sepEndByUntil_bad_elem", "integer", e.expected),
+  };
+  match parse(bracketInts, "[10 20]") {
+    Ok(_) -> assertEqStr("sepEndByUntil_missing_sep", "Err", "Ok"),
+    Err(e) -> assertEqStr("sepEndByUntil_missing_sep", "']'", e.expected),
+  };
+
+  // (i) v0.2.3 regression checks: `ctxDiagsRev(ctx)`, sub-token & zero-width `failSpan`,
+  //     same-span kind-only `pushToken` `curMoved`, and `sepEndByUntil*` item `commit` propagation
+  let emptyCtx: CursorCtx = cellGet(newByteCursor("", "x", 1).ctx);
+  assertEqStr("ctx_diagsRev_accessor", "0", intToStr(listLenIter(ctxDiagsRev(emptyCtx))));
+  assertEqStr("ctx_aux_default_nil", "yes:-1:-1", (match emptyCtx.aux { AuxNil -> "yes", _ -> "no" }) + ":" + intToStr(ctxErrEnd(emptyCtx)) + ":" + intToStr(ctxFurthestEnd(emptyCtx)));
+
+  let wordEnt = TokEntry { kind: "word", span: spanFile(1, 0, 4), hadNewline: false };
+  let wordCur = newTokCursor("word", arrayFreeze(arrayNew(1, wordEnt)), "file", 1, (x: String) -> x);
+  commit(wordCur);
+  let _: Result Int ParseFail = failSpan(wordCur, spanFile(1, 0, 2), "explicit", "");
+  let subErr = finishErrorFor(wordCur);
+  assertEqStr("failSpan_sub_tok", "0:2:wo", intToStr(subErr.offset) + ":" + intToStr(subErr.endOffset) + ":" + subErr.nearText);
+  let _: Result Int ParseFail = failSpan(wordCur, spanFile(1, 0, 0), "explicit", "");
+  let zwErr = finishErrorFor(wordCur);
+  assertEqStr("failSpan_zero_tok", "0:0:", intToStr(zwErr.offset) + ":" + intToStr(zwErr.endOffset) + ":" + zwErr.nearText);
+  let altSpanCur = newByteCursor("word", "file", 1);
+  let firstSpanP: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "first", "");
+  let secondSpanP: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "second", "hint2");
+  let _ = (backtrack(firstSpanP) <|> secondSpanP)(altSpanCur);
+  let altSpanErr = finishErrorFor(altSpanCur);
+  assertEqStr("failSpan_alt_sync", "second:0:2:wo", altSpanErr.expected + ":" + intToStr(altSpanErr.offset) + ":" + intToStr(altSpanErr.endOffset) + ":" + altSpanErr.nearText);
+
+  let reclassCur = newTokCursor("abc", arrayFreeze(arrayNew(1, TokEntry { kind: "abc", span: spanFile(1, 0, 3), hadNewline: true })), "expr", 1, (x: String) -> x);
+  let reclassStep = (c: TokCursor String) -> {
+    let ent = bumpTok(c)?;
+    if (ent.kind == "abc") pushToken(c, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true }) else ();
+    Ok(ent.kind)
+  };
+  match many(reclassStep)(reclassCur) {
+    Ok(xs) -> assertEqStr("tok_reclassify_same_span_many", "2", intToStr(listLenIter(xs))),
+    Err(_) -> assertEqStr("tok_reclassify_same_span_many", "2", "Err"),
+  };
+
+  let cutItem: ByteParser Int = (s: ByteCursor) -> {
+    let _ = char('a')(s)?;
+    commit(s);
+    Ok(1)
+  };
+  let cutFallback = value(9, tag("a,?"));
+  match parse(value(1, sepEndByUntil(cutItem, char(','), char(']'))) <|> cutFallback, "a,?") {
+    Ok(n) -> assertEqStr("sepEndByUntil_item_commit", "err@2", intToStr(n)),
+    Err(e) -> assertEqStr("sepEndByUntil_item_commit", "err@2", "err@" + intToStr(e.offset)),
+  };
+  match parse(value(1, sepEndByUntilVec(cutItem, char(','), char(']'))) <|> cutFallback, "a,?") {
+    Ok(n) -> assertEqStr("sepEndByUntilVec_item_commit", "err@2", intToStr(n)),
+    Err(e) -> assertEqStr("sepEndByUntilVec_item_commit", "err@2", "err@" + intToStr(e.offset)),
+  };
+
+  // (j) v0.2.4+ regression checks:
+  //     1. Exact `TokCursor.lastEnd: Cell Int` & `curSave` `TokSnap t` signature
+  //     2. `failSpan` leaves `CursorCtx.errExpected`/`furthestExpected` untouched & plain `fail` preserves arbitrary control-byte labels
+  //     3. `newTokCursorLazy` fetches tokens strictly on demand without upfront array copies
+  let compatEnt = TokEntry { kind: "word", span: spanNew(0, 4), hadNewline: false };
+  let compatCur = newTokCursor("word", arrayFreeze(arrayNew(1, compatEnt)), "file", 1, (x: String) -> x);
+  let explicitSnap: TokSnap String = curSave(compatCur);
+  let _ = bumpTok(compatCur);
+  let lastEndInt: Int = cellGet(compatCur.lastEnd);
+  assertEqStr("tok_lastEnd_cell_int", "4", intToStr(lastEndInt));
+  curRestore(compatCur, explicitSnap);
+  assertEqStr("tok_explicit_snap_restore", "0", intToStr(curOffset(compatCur)));
+
+  let spanDiagCur = newByteCursor("word", "f", 1);
+  let _: Result Int ParseFail = failSpan(spanDiagCur, spanFile(1, 0, 2), "identifier", "");
+  let spanDiagState = cellGet(spanDiagCur.ctx);
+  assertEqStr("ctx_errExpected_untouched", "identifier:10", spanDiagState.errExpected + ":" + intToStr(strLen(spanDiagState.errExpected)));
+  assertEqStr("ctx_furthestExpected_untouched", "identifier:10", spanDiagState.furthestExpected + ":" + intToStr(strLen(spanDiagState.furthestExpected)));
+
+  let rawCtrlBuf = bytesNew();
+  bytesPushByte(rawCtrlBuf, 31);
+  bytesPushByte(rawCtrlBuf, 29);
+  bytesPushStr(rawCtrlBuf, "2");
+  bytesPushByte(rawCtrlBuf, 31);
+  bytesPushStr(rawCtrlBuf, "identifier");
+  let rawCtrlLabel = bytesToString(rawCtrlBuf);
+  let plainFailCur = newByteCursor("word", "f", 1);
+  let _: Result Int ParseFail = fail(rawCtrlLabel)(plainFailCur);
+  let plainFailErr = finishErrorFor(plainFailCur);
+  assertEqStr(
+    "plain_fail_preserves_ctrl_label",
+    "yes:1",
+    (if (plainFailErr.expected == rawCtrlLabel) "yes" else "no") + ":" + intToStr(plainFailErr.endOffset)
+  );
+
+  let lazyReads = cellNew(0);
+  let lazyCur = newTokCursorLazy(
+    "",
+    1000,
+    4000,
+    (idx: Int) -> {
+      cellSet(lazyReads, cellGet(lazyReads) + 1);
+      TokEntry {
+        kind: "t" + intToStr(idx),
+        span: spanFile(1, idx * 4, idx * 4 + 3),
+        hadNewline: idx > 0,
+      }
+    },
+    "lazy.sdr",
+    1,
+    (x: String) -> x
+  );
+  let _ = bumpTok(lazyCur);
+  let _ = bumpTok(lazyCur);
+  assertEqStr("lazy_tok_cursor_reads", "8:4", intToStr(curOffset(lazyCur)) + ":" + intToStr(cellGet(lazyReads)));
+
+  // (k) v0.2.5 regression checks:
+  //     1. 4-field `ByteCursor`, 8-field `TokCursor`, and 10-method `Cursor` instance compatibility
+  //     2. Raw `(idx, lastEnd, pushed)` snapshot values, A/B branch `curMoved`, 2047+ push loops, and `count >= 1048576` lazy streams
+  //     3. Low-level `ctxFailSpan` & `ctxFailAt` explicit-end synchronization
+  let rawOrigin = newByteCursor("x", "f", 1);
+  let rawByteCur = ByteCursor { src: "x", len: 1, pos: cellNew(0), ctx: rawOrigin.ctx };
+  assertEqStr("v021_byte_ctor_4fields", "0", intToStr(curOffset(rawByteCur)));
+
+  let rawTokArr = arrayFreeze(arrayNew(1, TokEntry { kind: "word", span: spanNew(0, 4), hadNewline: false }));
+  let rawTokCur = TokCursor {
+    src: "word",
+    tokens: rawTokArr,
+    count: 1,
+    eofOff: 4,
+    idx: cellNew(0),
+    lastEnd: cellNew(0),
+    pushed: cellNew(Nil),
+    pushStamps: cellNew(Nil),
+    nextStamp: cellNew(intToI64(0)),
+    ctx: newByteCursor("word", "file", 1).ctx,
+    describeTok: (x: String) -> x,
+    fetchTok: None,
+  };
+  let _ = bumpTok(rawTokCur);
+  assertEqStr("v030_tok_ctor_fields", "4", intToStr(curLastEnd(rawTokCur)));
+
+  let wrapCur = CustomSpecInput { inner: newByteCursor("word", "file", 1) };
+  let _: Result Int ParseFail = fail("identifier")(wrapCur);
+  assertEqStr("v021_custom_cursor_10methods", "identifier", finishErrorFor(wrapCur).expected);
+
+  let abCur = newTokCursor("x", arrayFreeze(arrayNew(1, TokEntry { kind: "x", span: spanNew(0, 1), hadNewline: false })), "f", 1, (x: String) -> x);
+  let _ = bumpTok(abCur);
+  let abBase = curSave(abCur);
+  pushToken(abCur, TokEntry { kind: "A", span: spanNew(0, 1), hadNewline: false });
+  let abLeft: TokSnap String = curSave(abCur);
+  assertEqStr("snap_raw_idx_unpacked", "1:1:1", intToStr(cellGet(abCur.idx)) + ":" + intToStr(abLeft.idx) + ":" + intToStr(tokSnapIdx(abLeft)));
+  curRestore(abCur, abBase);
+  pushToken(abCur, TokEntry { kind: "B", span: spanNew(0, 1), hadNewline: false });
+  assertEqStr("snap_branch_ab_moved", "true", if (curMoved(abCur, abLeft)) "true" else "false");
+  curRestore(abCur, abLeft);
+  assertEqStr("snap_branch_restore_a", "true", if (atTok(abCur, "A")) "true" else "false");
+
+  let loopCur = newTokCursor("x", arrayFreeze(arrayNew(1, TokEntry { kind: "x", span: spanNew(0, 1), hadNewline: false })), "f", 1, (x: String) -> x);
+  let _ = bumpTok(loopCur);
+  pushToken(loopCur, TokEntry { kind: "before", span: spanNew(0, 1), hadNewline: false });
+  let loopSaved = curSave(loopCur);
+  let loopI = cellNew(0);
+  while (cellGet(loopI) < 2047) {
+    let _ = bumpTok(loopCur);
+    pushToken(loopCur, TokEntry { kind: "after", span: spanNew(0, 1), hadNewline: false });
+    cellSet(loopI, cellGet(loopI) + 1)
+  };
+  assertEqStr("snap_2047_no_wrap", "true:true", (if (atTok(loopCur, "after")) "true" else "false") + ":" + (if (curMoved(loopCur, loopSaved)) "true" else "false"));
+
+  let bigLazyCur = newTokCursorLazy(
+    "",
+    1048576,
+    1048576,
+    (i: Int) -> TokEntry { kind: if (i == 0) "A" else "stop", span: spanNew(i, i + 1), hadNewline: false },
+    "f",
+    1,
+    (x: String) -> x
+  );
+  let _ = bumpTok(bigLazyCur);
+  pushToken(bigLazyCur, TokEntry { kind: "A", span: spanNew(0, 1), hadNewline: false });
+  let bigStep = (q: TokCursor String) ->
+    if (atTok(q, "stop")) fail("A or B")(q)
+    else {
+      let e = bumpTok(q)?;
+      if (e.kind == "A") pushToken(q, TokEntry { kind: "B", span: spanNew(0, 1), hadNewline: false }) else ();
+      Ok(e.kind)
     };
-    let deepSnap = curSave(deepCur);
-    curRestore(deepCur, deepSnap);
-    cellSet(descCalls, 0);
-    let deepMoved0 = curMoved(deepCur, deepSnap);
-    let _ = bumpTok(deepCur);
-    pushToken(deepCur, dsWord("q"));
-    let deepMoved1 = curMoved(deepCur, deepSnap);
-    assertEqStr(
-        "o1_depth512_zero_describe",
-        "0:false:true",
-        intToStr(cellGet(descCalls)) + ":" + (if (deepMoved0) "true" else "false") + ":" + (if (deepMoved1) "true" else "false")
-    );
+  match many(bigStep)(bigLazyCur) {
+    Ok(xs) -> assertEqStr("lazy_1048576_many", "2:stop", intToStr(listLenIter(xs)) + ":" + (if (atTok(bigLazyCur, "B")) "B" else "stop")),
+    Err(_) -> assertEqStr("lazy_1048576_many", "2:stop", "err"),
+  };
 
-    let hrA: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "whole word", "word hint");
-    let hrB: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "prefix", "");
-    let hrAlt: ByteParser Int = backtrack(hrA) <|> hrB;
-    let hrCurPlain = newByteCursor("word", "file", 1);
-    let _ = hrAlt(hrCurPlain);
-    let hrErrPlain = finishErrorFor(hrCurPlain);
-    let hrCurHint = newByteCursor("word", "file", 1);
-    let _ = withHint(hrAlt, "outer hint")(hrCurHint);
-    let hrErrHint = finishErrorFor(hrCurHint);
-    let hrCurLbl = newByteCursor("word", "file", 1);
-    let _ = label(hrAlt, "statement")(hrCurLbl);
-    let hrErrLbl = finishErrorFor(hrCurLbl);
-    let hrCurExp = newByteCursor("word", "file", 1);
-    let _ = expect(hrCurExp, hrAlt, "statement", "outer hint");
-    let hrErrExp = finishErrorFor(hrCurExp);
-    assertEqStr(
-        "withHint_preserves_winning_span",
-        "whole word:0:4:word:word hint|whole word:0:4:word:outer hint|statement:0:4:word:word hint|statement:0:4:word:outer hint",
-        hrErrPlain.expected + ":" + intToStr(hrErrPlain.offset) + ":" + intToStr(hrErrPlain.endOffset) + ":" + hrErrPlain.nearText + ":" + hrErrPlain.hint
-        + "|" + hrErrHint.expected + ":" + intToStr(hrErrHint.offset) + ":" + intToStr(hrErrHint.endOffset) + ":" + hrErrHint.nearText + ":" + hrErrHint.hint
-        + "|" + hrErrLbl.expected + ":" + intToStr(hrErrLbl.offset) + ":" + intToStr(hrErrLbl.endOffset) + ":" + hrErrLbl.nearText + ":" + hrErrLbl.hint
-        + "|" + hrErrExp.expected + ":" + intToStr(hrErrExp.offset) + ":" + intToStr(hrErrExp.endOffset) + ":" + hrErrExp.nearText + ":" + hrErrExp.hint
-    );
+  let lowSpanCur = newByteCursor("word", "x", 1);
+  let _: Result Int ParseFail = ctxFailSpan(lowSpanCur.ctx, 0, 4, "word", "");
+  let lowSpanErr = finishErrorFor(lowSpanCur);
+  assertEqStr("ctxFailSpan_direct", "word:0:4:word", lowSpanErr.expected + ":" + intToStr(lowSpanErr.offset) + ":" + intToStr(lowSpanErr.endOffset) + ":" + lowSpanErr.nearText);
 
-    //     3. Scoped branch-local `withHint` / `label` / `expect` / `delimited` & reverse short-hinted vs long-unhinted never mix fields across branches
-    let scDigits: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "two decimal digits", "use only digits");
-    let scBare4: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "four letters", "");
-    let scTagged2: ByteParser Int = (q: ByteCursor) -> expect(q, hrB, "two hex digits", "use two hex digits");
-    let runSc = (p: ByteParser Int) -> {
-        let c = newByteCursor("1Z?!", "src", 1);
-        let _ = p(c);
-        let e = finishErrorFor(c);
-        e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint
-    };
-    assertEqStr("scoped_rhs_withHint_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> withHint(hrB, "use two hex digits")));
-    assertEqStr("scoped_rhs_label_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> label(hrB, "hex byte")));
-    assertEqStr("scoped_rhs_expect_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> scTagged2));
-    assertEqStr("scoped_rhs_delimited_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> delimited(ok(0), hrB, ok(1), "use two hex digits")));
-    assertEqStr("scoped_short_hinted_vs_long_bare", "two decimal digits:0:2:1Z:use only digits", runSc(backtrack(scDigits) <|> scBare4));
-    assertEqStr("scoped_long_bare_vs_rhs_withHint_wins_coherent", "prefix:0:2:1Z:use two hex digits", runSc(backtrack(scBare4) <|> withHint(hrB, "use two hex digits")));
+  let mixSpanCur = newByteCursor("word", "x", 1);
+  let _: Result Int ParseFail = failSpan(mixSpanCur, spanFile(1, 0, 4), "first", "");
+  let _: Result Int ParseFail = ctxFailAt(mixSpanCur.ctx, 1, "next", "");
+  let mixSpanErr = finishErrorFor(mixSpanCur);
+  assertEqStr("ctxFailAt_clears_span", "next:1:2:ord", mixSpanErr.expected + ":" + intToStr(mixSpanErr.offset) + ":" + intToStr(mixSpanErr.endOffset) + ":" + mixSpanErr.nearText);
 
-    //     4. Unrecorded `Err(ParseFail(off))` & `label(peek(...), ...)` synthesize candidate at `off` across wrappers, `cut`, and `recover`
-    let nakedByte: ByteParser Int = (q: ByteCursor) -> Err(ParseFail(curOffset(q)));
-    let localNaked: ByteParser Int = (q: ByteCursor) -> expect(q, nakedByte, "digit", "use 0-9");
-    let prevCmd: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(0, 0, 2), "command", "use command");
-    let runRaw = (p: ByteParser Int) -> match parseNamed(p, "f", "a!") {
-        Ok(_) -> "ok",
-        Err(e) -> e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint,
-    };
-    assertEqStr("raw_peek_label", "digit:0:1:a!:", runRaw(value(1, label(peek(char('9')), "digit"))));
-    assertEqStr("raw_fresh_expect", "digit:0:1:a!:use 0-9", runRaw(localNaked));
-    assertEqStr("raw_after_a_expect", "digit:1:2:!:use 0-9", runRaw(preceded(skipChar('a'), localNaked)));
-    assertEqStr("raw_committed_rhs_expect", "digit:1:2:!:use 0-9", runRaw(backtrack(prevCmd) <|> preceded(skipChar('a'), cut(localNaked))));
-    assertEqStr("raw_committed_rhs_unwrapped", "valid input:1:2:!:", runRaw(backtrack(prevCmd) <|> preceded(skipChar('a'), cut(nakedByte))));
+  // (l) v0.2.6 regression checks:
+  //     1. Non-unique `describeTok` (`(_) -> "identifier"`) still detects kind-only `pushToken` progress via 64-bit push stamps
+  //     2. Zero-eviction metadata retention across 1,000+ `failSpan` contexts and 8,192+ `newTokCursorEof`/`newTokCursorLazy` cursors
+  let nonUniqRoot = TokEntry { kind: "abc", span: spanFile(1, 0, 3), hadNewline: true };
+  let nonUniqCur = newTokCursor("abc", arrayFreeze(arrayNew(1, nonUniqRoot)), "expr", 1, (_: String) -> "identifier");
+  let _ = bumpTok(nonUniqCur);
+  pushToken(nonUniqCur, nonUniqRoot);
+  let nonUniqSnap = curSave(nonUniqCur);
+  let _ = bumpTok(nonUniqCur);
+  pushToken(nonUniqCur, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true });
+  assertEqStr("nonunique_desc_moved", "true", if (curMoved(nonUniqCur, nonUniqSnap)) "true" else "false");
+  curRestore(nonUniqCur, nonUniqSnap);
+  assertEqStr("nonunique_desc_restore_unmoved", "false", if (curMoved(nonUniqCur, nonUniqSnap)) "true" else "false");
+  let nonUniqSplit = (c: TokCursor String) -> {
+    let ent = bumpTok(c)?;
+    if (ent.kind == "abc") pushToken(c, TokEntry { kind: "bc", span: spanFile(1, 0, 3), hadNewline: true }) else ();
+    Ok(ent.kind)
+  };
+  match many(nonUniqSplit)(nonUniqCur) {
+    Ok(xs) -> assertEqStr("nonunique_desc_many", "2:3", intToStr(listLenIter(xs)) + ":" + intToStr(curOffset(nonUniqCur))),
+    Err(_) -> assertEqStr("nonunique_desc_many", "2:3", "err"),
+  };
 
-    //     5. Bare/peek failures participate in choice/<|>/opt/many/recover candidate merging & never expose swallowed probe `err*`
-    let peekAt1: ByteParser Int = value(7, preceded(skipChar('a'), peek(char('9'))));
-    assertEqStr("builtin_peek_plain", "valid input:1:2:!:", runRaw(peekAt1));
-    assertEqStr("builtin_peek_choice1", "valid input:1:2:!:", runRaw(choice([peekAt1])));
-    assertEqStr("builtin_peek_orElse_lhs", "valid input:1:2:!:", runRaw(peekAt1 <|> failHint("at start", "leftover")));
-    assertEqStr("builtin_peek_opt_before", "valid input:1:2:!:", runRaw(preceded(opt(char('z')), peekAt1)));
-    assertEqStr("builtin_peek_opt_cut", "valid input:1:2:!:", runRaw(preceded(opt(char('z')), cut(peekAt1))));
-    assertEqStr("builtin_peek_label_opt", "valid input:1:2:!:", runRaw(label(preceded(opt(char('z')), peekAt1), "at start only")));
-    let localWinP: ByteParser Int = failHint("prefix", "start") <|> peekAt1;
-    assertEqStr("local_winner_plain", "valid input:1:2:!:", runRaw(localWinP));
-    assertEqStr("local_winner_label", "valid input:1:2:!:", runRaw(label(localWinP, "entry")));
-    assertEqStr("local_winner_hint", "valid input:1:2:!:", runRaw(withHint(localWinP, "entry only")));
-    assertEqStr("local_winner_expect", "valid input:1:2:!:", runRaw((q: ByteCursor) -> expect(q, localWinP, "entry", "entry only")));
-    assertEqStr("local_winner_delimited", "valid input:1:2:!:", runRaw(delimited(ok(0), localWinP, ok(1), "entry close")));
-    let recoThenCutRaw: ByteParser Int = preceded(
-        recover(preceded(skipChar('a'), failHint("bad", "H")), skipChar(';'), (_: Span) -> 9),
-        cut(nakedByte)
-    );
-    match parseNamed(recoThenCutRaw, "doc", "a!;z") {
-        Ok(_) -> assertEqStr("recover_then_cut_bare", "valid input:3:4:z:", "ok"),
-        Err(e) -> assertEqStr("recover_then_cut_bare", "valid input:3:4:z:", e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint),
-    };
+  let heldSpanFirst = newByteCursor("word", "first", 1);
+  let _: Result Int ParseFail = failSpan(heldSpanFirst, spanNew(0, 4), "word", "");
+  let heldSpanBefore = (finishErrorFor(heldSpanFirst)).endOffset;
+  let hsIdx = cellNew(0);
+  while (cellGet(hsIdx) < 1024) {
+    let other = newByteCursor("word", "other", 2);
+    let _: Result Int ParseFail = failSpan(other, spanNew(0, 4), "word", "");
+    cellSet(hsIdx, cellGet(hsIdx) + 1)
+  };
+  let heldSpanAfter = (finishErrorFor(heldSpanFirst)).endOffset;
+  assertEqStr("held_span_no_eviction", "4:4", intToStr(heldSpanBefore) + ":" + intToStr(heldSpanAfter));
 
-    //     6. `cut` committed inside a succeeding `orElse` / `choice` / `opt` / `optOr` / `sepBy*` / `foldSepBy` / `chain*` branch propagates outward
-    let cutA: ByteParser Int = cut(value(1, char('a')));
-    let unusedAlt: ByteParser Int = fail("unused");
-    let runCutFlow = (p: ByteParser Int) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag("a?")), "test", "a?") {
-        Ok(v) -> "accepted:" + intToStr(v),
-        Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
-    };
-    assertEqStr("cut_flow_direct", "rejected:1:'!'", runCutFlow(cutA));
-    assertEqStr("cut_flow_or_left", "rejected:1:'!'", runCutFlow(cutA <|> unusedAlt));
-    assertEqStr("cut_flow_or_right", "rejected:1:'!'", runCutFlow(unusedAlt <|> cutA));
-    assertEqStr("cut_flow_singleton", "rejected:1:'!'", runCutFlow(choice([cutA])));
-    assertEqStr("cut_flow_choice_last", "rejected:1:'!'", runCutFlow(choice([unusedAlt, cutA])));
-    assertEqStr("cut_flow_opt", "rejected:1:'!'", runCutFlow(value(1, opt(cutA))));
-    assertEqStr("cut_flow_optOr", "rejected:1:'!'", runCutFlow(optOr(cutA, 0)));
-    assertEqStr("cut_flow_explicit_backtrack", "accepted:9", runCutFlow(backtrack(terminated(cutA, char('!'))) <|> value(1, char('a'))));
-    let plainItem: ByteParser Int = value(1, char('a'));
-    let cutComma: ByteParser Char = cut(char(','));
-    let runSepCutFlow = (p: ByteParser Int) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag("a,?")), "test", "a,?") {
-        Ok(v) -> "accepted:" + intToStr(v),
-        Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
-    };
-    assertEqStr("cut_flow_sepBy", "rejected:2:'a'", runSepCutFlow(value(1, sepBy(plainItem, cutComma))));
-    assertEqStr("cut_flow_sepBy1", "rejected:2:'a'", runSepCutFlow(value(1, sepBy1(plainItem, cutComma))));
-    assertEqStr("cut_flow_sepByVec", "rejected:2:'a'", runSepCutFlow(value(1, sepByVec(plainItem, cutComma))));
-    assertEqStr("cut_flow_sepBy1Vec", "rejected:2:'a'", runSepCutFlow(value(1, sepBy1Vec(plainItem, cutComma))));
-    assertEqStr("cut_flow_foldSepBy", "rejected:2:'a'", runSepCutFlow(foldSepBy(plainItem, cutComma, () -> 0, (l: Int, r: Int) -> l + r)));
-    assertEqStr("cut_flow_sepEndByUntil", "rejected:2:'a'", runSepCutFlow(value(1, sepEndByUntil(plainItem, cutComma, char(']')))));
-    assertEqStr("cut_flow_chainl1", "rejected:2:'a'", runSepCutFlow(chainl1(plainItem, value((l: Int, r: Int) -> l + r, cutComma))));
-    assertEqStr("cut_flow_chainr1", "rejected:2:'a'", runSepCutFlow(chainr1(plainItem, value((l: Int, r: Int) -> l + r, cutComma))));
+  let emptyToks: ImmArray (TokEntry String) = arrayFreeze(arrayNew(0, nonUniqRoot));
+  let heldEofCur = newTokCursorEof("", emptyToks, 23, "keep", 1, (x: String) -> x);
+  let heldLazyCur = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "keep", 1, (x: String) -> x);
+  let htIdx = cellNew(0);
+  while (cellGet(htIdx) < 8500) {
+    let _ = newTokCursorEof("", emptyToks, 23, "other", 2, (x: String) -> x);
+    let _ = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "other", 2, (x: String) -> x);
+    cellSet(htIdx, cellGet(htIdx) + 1)
+  };
+  assertEqStr("held_eof_and_lazy_no_eviction", "23:23", intToStr(curOffset(heldEofCur)) + ":" + intToStr(curOffset(heldLazyCur)));
 
-    //     7. `pratt` / `prattInfix` preserve explicit `commit`/`cut` from infix operators, RHS terms, and LHS/RHS postfix steps
-    let runPrattCut = (p: ByteParser Int, src: String) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag(src)), "test", src) {
-        Ok(v) -> "accepted:" + intToStr(v),
-        Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
-    };
-    assertEqStr("pratt_infix_op_cut", "rejected:3:'!'", runPrattCut(prattGateInfixCut, "a+a?"));
-    assertEqStr("pratt_infix_plain_nocut", "accepted:9", runPrattCut(prattGateInfixPlain, "a+a?"));
-    assertEqStr("pratt_infix_rhs_cut", "rejected:3:'!'", runPrattCut(prattGateInfixRhsCut, "a+b?"));
-    assertEqStr("pratt_infix_higher_prec_cut", "rejected:5:'!'", runPrattCut(prattGateInfixMixPrec, "a+a*a?"));
-    assertEqStr("pratt_infix_lower_prec_after_cut", "rejected:5:'!'", runPrattCut(prattGateInfixMixPrec, "a*a+a?"));
-    assertEqStr("pratt_full_lhs_postfix_cut", "rejected:2:'!'", runPrattCut(prattGateFullPost, "a~?"));
-    assertEqStr("pratt_full_rhs_postfix_cut", "rejected:4:'!'", runPrattCut(prattGateFullPost, "a+a~?"));
+  // (m) v0.3.0 regression checks:
+  //     1. Simultaneous live snapshots (`left` = A, `right` = B, `third` = C) at identical span/newline/description never overwrite each other
+  //     2. `curSave` inside `many` element parser after `pushToken` never aliases an outer `many` snapshot
+  let dsWord = (k: String) -> TokEntry { kind: k, span: spanNew(0, 1), hadNewline: false };
+  let dsCur = newTokCursor("x", arrayFreeze(arrayNew(1, dsWord("x"))), "file", 1, (_: String) -> "identifier");
+  let _ = bumpTok(dsCur);
+  pushToken(dsCur, dsWord("A"));
+  let dsLeft = curSave(dsCur);
+  let _ = bumpTok(dsCur);
+  pushToken(dsCur, dsWord("B"));
+  assertEqStr("dual_snap_before_save_b", "true", if (curMoved(dsCur, dsLeft)) "true" else "false");
+  let dsRight = curSave(dsCur);
+  assertEqStr(
+    "dual_snap_after_save_b",
+    "true:true",
+    (if (curMoved(dsCur, dsLeft)) "true" else "false") + ":" + (if (!curMoved(dsCur, dsRight)) "true" else "false")
+  );
+  let _ = bumpTok(dsCur);
+  pushToken(dsCur, dsWord("C"));
+  let dsThird = curSave(dsCur);
+  assertEqStr(
+    "triple_snap_distinct",
+    "true:true:true",
+    (if (curMoved(dsCur, dsLeft)) "true" else "false")
+    + ":" + (if (curMoved(dsCur, dsRight)) "true" else "false")
+    + ":" + (if (!curMoved(dsCur, dsThird)) "true" else "false")
+  );
+  curRestore(dsCur, dsLeft);
+  assertEqStr(
+    "dual_snap_restored_a",
+    "true:true:true",
+    (if (atTok(dsCur, "A")) "true" else "false")
+    + ":" + (if (curMoved(dsCur, dsRight)) "true" else "false")
+    + ":" + (if (curMoved(dsCur, dsThird)) "true" else "false")
+  );
+  let dsStep = (q: TokCursor String) -> {
+    let e = bumpTok(q)?;
+    if (e.kind == "A") {
+      pushToken(q, dsWord("B"));
+      let _ = curSave(q);
+      ()
+    } else ();
+    Ok(e.kind)
+  };
+  match many(dsStep)(dsCur) {
+    Ok(xs) -> assertEqStr("dual_snap_many_complete", "2:false", intToStr(listLenIter(xs)) + ":" + (if (atTok(dsCur, "B")) "true" else "false")),
+    Err(_) -> assertEqStr("dual_snap_many_complete", "2:false", "err"),
+  };
 
-    // (o) Verified contract & boundary regression suite
-    runContractBoundaryChecks();
+  // (n) v0.3.1 regression checks:
+  //     1. Strict O(1) `pushToken` / `curSave` / `curRestore` / `curMoved` at depth 512 (`describeTok` called 0 times!)
+  //     2. `withHint` / `label` / `expect` preserve the winning branch's explicit `endOffset` & `nearText` at equal failure offset
+  let descCalls = cellNew(0);
+  let deepCur = newTokCursor(
+    "x",
+    arrayFreeze(arrayNew(1, dsWord("x"))),
+    "f",
+    1,
+    (_: String) -> {
+      cellSet(descCalls, cellGet(descCalls) + 1);
+      "identifier"
+    }
+  );
+  let dk = cellNew(0);
+  while (cellGet(dk) < 512) {
+    pushToken(deepCur, dsWord("p"));
+    cellSet(dk, cellGet(dk) + 1)
+  };
+  let deepSnap = curSave(deepCur);
+  curRestore(deepCur, deepSnap);
+  cellSet(descCalls, 0);
+  let deepMoved0 = curMoved(deepCur, deepSnap);
+  let _ = bumpTok(deepCur);
+  pushToken(deepCur, dsWord("q"));
+  let deepMoved1 = curMoved(deepCur, deepSnap);
+  assertEqStr(
+    "o1_depth512_zero_describe",
+    "0:false:true",
+    intToStr(cellGet(descCalls)) + ":" + (if (deepMoved0) "true" else "false") + ":" + (if (deepMoved1) "true" else "false")
+  );
 
-    printLn("parsec v0.3 spec: all assertions passed!")
+  let hrA: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "whole word", "word hint");
+  let hrB: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "prefix", "");
+  let hrAlt: ByteParser Int = backtrack(hrA) <|> hrB;
+  let hrCurPlain = newByteCursor("word", "file", 1);
+  let _ = hrAlt(hrCurPlain);
+  let hrErrPlain = finishErrorFor(hrCurPlain);
+  let hrCurHint = newByteCursor("word", "file", 1);
+  let _ = withHint(hrAlt, "outer hint")(hrCurHint);
+  let hrErrHint = finishErrorFor(hrCurHint);
+  let hrCurLbl = newByteCursor("word", "file", 1);
+  let _ = label(hrAlt, "statement")(hrCurLbl);
+  let hrErrLbl = finishErrorFor(hrCurLbl);
+  let hrCurExp = newByteCursor("word", "file", 1);
+  let _ = expect(hrCurExp, hrAlt, "statement", "outer hint");
+  let hrErrExp = finishErrorFor(hrCurExp);
+  assertEqStr(
+    "withHint_preserves_winning_span",
+    "whole word:0:4:word:word hint|whole word:0:4:word:outer hint|statement:0:4:word:word hint|statement:0:4:word:outer hint",
+    hrErrPlain.expected + ":" + intToStr(hrErrPlain.offset) + ":" + intToStr(hrErrPlain.endOffset) + ":" + hrErrPlain.nearText + ":" + hrErrPlain.hint
+    + "|" + hrErrHint.expected + ":" + intToStr(hrErrHint.offset) + ":" + intToStr(hrErrHint.endOffset) + ":" + hrErrHint.nearText + ":" + hrErrHint.hint
+    + "|" + hrErrLbl.expected + ":" + intToStr(hrErrLbl.offset) + ":" + intToStr(hrErrLbl.endOffset) + ":" + hrErrLbl.nearText + ":" + hrErrLbl.hint
+    + "|" + hrErrExp.expected + ":" + intToStr(hrErrExp.offset) + ":" + intToStr(hrErrExp.endOffset) + ":" + hrErrExp.nearText + ":" + hrErrExp.hint
+  );
+
+  //     3. Scoped branch-local `withHint` / `label` / `expect` / `delimited` & reverse short-hinted vs long-unhinted never mix fields across branches
+  let scDigits: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 2), "two decimal digits", "use only digits");
+  let scBare4: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(1, 0, 4), "four letters", "");
+  let scTagged2: ByteParser Int = (q: ByteCursor) -> expect(q, hrB, "two hex digits", "use two hex digits");
+  let runSc = (p: ByteParser Int) -> {
+    let c = newByteCursor("1Z?!", "src", 1);
+    let _ = p(c);
+    let e = finishErrorFor(c);
+    e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint
+  };
+  assertEqStr("scoped_rhs_withHint_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> withHint(hrB, "use two hex digits")));
+  assertEqStr("scoped_rhs_label_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> label(hrB, "hex byte")));
+  assertEqStr("scoped_rhs_expect_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> scTagged2));
+  assertEqStr("scoped_rhs_delimited_no_leak", "whole word:0:4:1Z?!:word hint", runSc(backtrack(hrA) <|> delimited(ok(0), hrB, ok(1), "use two hex digits")));
+  assertEqStr("scoped_short_hinted_vs_long_bare", "two decimal digits:0:2:1Z:use only digits", runSc(backtrack(scDigits) <|> scBare4));
+  assertEqStr("scoped_long_bare_vs_rhs_withHint_wins_coherent", "prefix:0:2:1Z:use two hex digits", runSc(backtrack(scBare4) <|> withHint(hrB, "use two hex digits")));
+
+  //     4. Unrecorded `Err(ParseFail(off))` & `label(peek(...), ...)` synthesize candidate at `off` across wrappers, `cut`, and `recover`
+  let nakedByte: ByteParser Int = (q: ByteCursor) -> Err(ParseFail(curOffset(q)));
+  let localNaked: ByteParser Int = (q: ByteCursor) -> expect(q, nakedByte, "digit", "use 0-9");
+  let prevCmd: ByteParser Int = (q: ByteCursor) -> failSpan(q, spanFile(0, 0, 2), "command", "use command");
+  let runRaw = (p: ByteParser Int) -> match parseNamed(p, "f", "a!") {
+    Ok(_) -> "ok",
+    Err(e) -> e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint,
+  };
+  assertEqStr("raw_peek_label", "digit:0:1:a!:", runRaw(value(1, label(peek(char('9')), "digit"))));
+  assertEqStr("raw_fresh_expect", "digit:0:1:a!:use 0-9", runRaw(localNaked));
+  assertEqStr("raw_after_a_expect", "digit:1:2:!:use 0-9", runRaw(preceded(skipChar('a'), localNaked)));
+  assertEqStr("raw_committed_rhs_expect", "digit:1:2:!:use 0-9", runRaw(backtrack(prevCmd) <|> preceded(skipChar('a'), cut(localNaked))));
+  assertEqStr("raw_committed_rhs_unwrapped", "valid input:1:2:!:", runRaw(backtrack(prevCmd) <|> preceded(skipChar('a'), cut(nakedByte))));
+
+  //     5. Bare/peek failures participate in choice/<|>/opt/many/recover candidate merging & never expose swallowed probe `err*`
+  let peekAt1: ByteParser Int = value(7, preceded(skipChar('a'), peek(char('9'))));
+  assertEqStr("builtin_peek_plain", "valid input:1:2:!:", runRaw(peekAt1));
+  assertEqStr("builtin_peek_choice1", "valid input:1:2:!:", runRaw(choice([peekAt1])));
+  assertEqStr("builtin_peek_orElse_lhs", "valid input:1:2:!:", runRaw(peekAt1 <|> failHint("at start", "leftover")));
+  assertEqStr("builtin_peek_opt_before", "valid input:1:2:!:", runRaw(preceded(opt(char('z')), peekAt1)));
+  assertEqStr("builtin_peek_opt_cut", "valid input:1:2:!:", runRaw(preceded(opt(char('z')), cut(peekAt1))));
+  assertEqStr("builtin_peek_label_opt", "valid input:1:2:!:", runRaw(label(preceded(opt(char('z')), peekAt1), "at start only")));
+  let localWinP: ByteParser Int = failHint("prefix", "start") <|> peekAt1;
+  assertEqStr("local_winner_plain", "valid input:1:2:!:", runRaw(localWinP));
+  assertEqStr("local_winner_label", "valid input:1:2:!:", runRaw(label(localWinP, "entry")));
+  assertEqStr("local_winner_hint", "valid input:1:2:!:", runRaw(withHint(localWinP, "entry only")));
+  assertEqStr("local_winner_expect", "valid input:1:2:!:", runRaw((q: ByteCursor) -> expect(q, localWinP, "entry", "entry only")));
+  assertEqStr("local_winner_delimited", "valid input:1:2:!:", runRaw(delimited(ok(0), localWinP, ok(1), "entry close")));
+  let recoThenCutRaw: ByteParser Int = preceded(
+    recover(preceded(skipChar('a'), failHint("bad", "H")), skipChar(';'), (_: Span) -> 9),
+    cut(nakedByte)
+  );
+  match parseNamed(recoThenCutRaw, "doc", "a!;z") {
+    Ok(_) -> assertEqStr("recover_then_cut_bare", "valid input:3:4:z:", "ok"),
+    Err(e) -> assertEqStr("recover_then_cut_bare", "valid input:3:4:z:", e.expected + ":" + intToStr(e.offset) + ":" + intToStr(e.endOffset) + ":" + e.nearText + ":" + e.hint),
+  };
+
+  //     6. `cut` committed inside a succeeding `orElse` / `choice` / `opt` / `optOr` / `sepBy*` / `foldSepBy` / `chain*` branch propagates outward
+  let cutA: ByteParser Int = cut(value(1, char('a')));
+  let unusedAlt: ByteParser Int = fail("unused");
+  let runCutFlow = (p: ByteParser Int) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag("a?")), "test", "a?") {
+    Ok(v) -> "accepted:" + intToStr(v),
+    Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
+  };
+  assertEqStr("cut_flow_direct", "rejected:1:'!'", runCutFlow(cutA));
+  assertEqStr("cut_flow_or_left", "rejected:1:'!'", runCutFlow(cutA <|> unusedAlt));
+  assertEqStr("cut_flow_or_right", "rejected:1:'!'", runCutFlow(unusedAlt <|> cutA));
+  assertEqStr("cut_flow_singleton", "rejected:1:'!'", runCutFlow(choice([cutA])));
+  assertEqStr("cut_flow_choice_last", "rejected:1:'!'", runCutFlow(choice([unusedAlt, cutA])));
+  assertEqStr("cut_flow_opt", "rejected:1:'!'", runCutFlow(value(1, opt(cutA))));
+  assertEqStr("cut_flow_optOr", "rejected:1:'!'", runCutFlow(optOr(cutA, 0)));
+  assertEqStr("cut_flow_explicit_backtrack", "accepted:9", runCutFlow(backtrack(terminated(cutA, char('!'))) <|> value(1, char('a'))));
+  let plainItem: ByteParser Int = value(1, char('a'));
+  let cutComma: ByteParser Char = cut(char(','));
+  let runSepCutFlow = (p: ByteParser Int) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag("a,?")), "test", "a,?") {
+    Ok(v) -> "accepted:" + intToStr(v),
+    Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
+  };
+  assertEqStr("cut_flow_sepBy", "rejected:2:'a'", runSepCutFlow(value(1, sepBy(plainItem, cutComma))));
+  assertEqStr("cut_flow_sepBy1", "rejected:2:'a'", runSepCutFlow(value(1, sepBy1(plainItem, cutComma))));
+  assertEqStr("cut_flow_sepByVec", "rejected:2:'a'", runSepCutFlow(value(1, sepByVec(plainItem, cutComma))));
+  assertEqStr("cut_flow_sepBy1Vec", "rejected:2:'a'", runSepCutFlow(value(1, sepBy1Vec(plainItem, cutComma))));
+  assertEqStr("cut_flow_foldSepBy", "rejected:2:'a'", runSepCutFlow(foldSepBy(plainItem, cutComma, () -> 0, (l: Int, r: Int) -> l + r)));
+  assertEqStr("cut_flow_sepEndByUntil", "rejected:2:'a'", runSepCutFlow(value(1, sepEndByUntil(plainItem, cutComma, char(']')))));
+  assertEqStr("cut_flow_chainl1", "rejected:2:'a'", runSepCutFlow(chainl1(plainItem, value((l: Int, r: Int) -> l + r, cutComma))));
+  assertEqStr("cut_flow_chainr1", "rejected:2:'a'", runSepCutFlow(chainr1(plainItem, value((l: Int, r: Int) -> l + r, cutComma))));
+
+  //     7. `pratt` / `prattInfix` preserve explicit `commit`/`cut` from infix operators, RHS terms, and LHS/RHS postfix steps
+  let runPrattCut = (p: ByteParser Int, src: String) -> match parseNamed(terminated(p, char('!')) <|> value(9, tag(src)), "test", src) {
+    Ok(v) -> "accepted:" + intToStr(v),
+    Err(e) -> "rejected:" + intToStr(e.offset) + ":" + e.expected,
+  };
+  assertEqStr("pratt_infix_op_cut", "rejected:3:'!'", runPrattCut(prattGateInfixCut, "a+a?"));
+  assertEqStr("pratt_infix_plain_nocut", "accepted:9", runPrattCut(prattGateInfixPlain, "a+a?"));
+  assertEqStr("pratt_infix_rhs_cut", "rejected:3:'!'", runPrattCut(prattGateInfixRhsCut, "a+b?"));
+  assertEqStr("pratt_infix_higher_prec_cut", "rejected:5:'!'", runPrattCut(prattGateInfixMixPrec, "a+a*a?"));
+  assertEqStr("pratt_infix_lower_prec_after_cut", "rejected:5:'!'", runPrattCut(prattGateInfixMixPrec, "a*a+a?"));
+  assertEqStr("pratt_full_lhs_postfix_cut", "rejected:2:'!'", runPrattCut(prattGateFullPost, "a~?"));
+  assertEqStr("pratt_full_rhs_postfix_cut", "rejected:4:'!'", runPrattCut(prattGateFullPost, "a+a~?"));
+
+  // (o) Verified contract & boundary regression suite
+  runContractBoundaryChecks();
+
+  printLn("parsec v0.3 spec: all assertions passed!")
 }
 
 verified def verifySpanContracts(start: Int, end: Int): Span
-    ensures res -> res.fileId == 0 && res.start == start && res.end == end
+  ensures res -> res.fileId == 0 && res.start == start && res.end == end
 = {
-    let a = spanNew(start, end);
-    let b = spanFile(2, start, end);
-    let u = unionSpan(a, b);
-    let _ = (u.fileId, u.start, u.end);
-    a
+  let a = spanNew(start, end);
+  let b = spanFile(2, start, end);
+  let u = unionSpan(a, b);
+  let _ = (u.fileId, u.start, u.end);
+  a
 }
 
 def runContractBoundaryChecks(): Void = {
-    let sp0 = verifySpanContracts(3, 11);
-    let sp1 = spanFile(1, 1, 15);
-    let spU = unionSpan(sp0, sp1);
-    assertEqStr("contract_span_union", "0:1:15", intToStr(spU.fileId) + ":" + intToStr(spU.start) + ":" + intToStr(spU.end));
+  let sp0 = verifySpanContracts(3, 11);
+  let sp1 = spanFile(1, 1, 15);
+  let spU = unionSpan(sp0, sp1);
+  assertEqStr("contract_span_union", "0:1:15", intToStr(spU.fileId) + ":" + intToStr(spU.start) + ":" + intToStr(spU.end));
 
-    // OOB & overflow boundary checks on `takeN`, `count`, `choice`, `quotedString`, `finishErrorFor`
-    assertEqStr("boundary_takeN_neg", "err", match parse(takeN(-1), "") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr("boundary_takeN_huge", "err", match parse(takeN(2147483647), "abc") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr("boundary_takeN_zero", "", match parse(takeN(0), "") { Ok(v) -> v, Err(_) -> "err" });
-    assertEqStr("boundary_count_zero", "0", match parse(count(0, char('a')), "") { Ok(xs) -> intToStr(listLenIter(xs)), Err(_) -> "err" });
-    assertEqStr("boundary_count_neg", "0", match parse(countVec(-5, char('a')), "") { Ok(xs) -> intToStr(vecLen(xs)), Err(_) -> "err" });
-    assertEqStr("boundary_choice_empty", "err", match parse(choice([]), "a") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr(
-        "boundary_empty_error",
-        "1:1:end of input",
-        match parseNamed(char('x'), "empty.txt", "") {
-            Ok(_) -> "ok",
-            Err(e) -> intToStr(e.line) + ":" + intToStr(e.col) + ":" + e.found,
-        }
-    );
+  // OOB & overflow boundary checks on `takeN`, `count`, `choice`, `quotedString`, `finishErrorFor`
+  assertEqStr("boundary_takeN_neg", "err", match parse(takeN(-1), "") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr("boundary_takeN_huge", "err", match parse(takeN(2147483647), "abc") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr("boundary_takeN_zero", "", match parse(takeN(0), "") { Ok(v) -> v, Err(_) -> "err" });
+  assertEqStr("boundary_count_zero", "0", match parse(count(0, char('a')), "") { Ok(xs) -> intToStr(listLenIter(xs)), Err(_) -> "err" });
+  assertEqStr("boundary_count_neg", "0", match parse(countVec(-5, char('a')), "") { Ok(xs) -> intToStr(vecLen(xs)), Err(_) -> "err" });
+  assertEqStr("boundary_choice_empty", "err", match parse(choice([]), "a") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr(
+    "boundary_empty_error",
+    "1:1:end of input",
+    match parseNamed(char('x'), "empty.txt", "") {
+      Ok(_) -> "ok",
+      Err(e) -> intToStr(e.line) + ":" + intToStr(e.col) + ":" + e.found,
+    }
+  );
 
-    // Truncated & malformed `\uXXXX` escapes in slow quotedString / quotedStringSpan paths
-    assertEqStr("boundary_quoted_short_u", "err", match parse(quotedString, "\"\\u12\"") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr("boundary_quoted_bad_u", "err", match parse(quotedString, "\"\\u12GZ\"") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr("boundary_quoted_span_short_u", "err", match parse(quotedStringSpan, "\"a\\u12\"") { Ok(_) -> "ok", Err(_) -> "err" });
-    assertEqStr(
-        "boundary_quoted_span_escape",
-        "1:13",
-        match parse(quotedStringSpan, "\"hello\\nworld\"") {
-            Ok(sp) -> intToStr(sp.start) + ":" + intToStr(sp.end),
-            Err(_) -> "err",
-        }
-    );
+  // Truncated & malformed `\uXXXX` escapes in slow quotedString / quotedStringSpan paths
+  assertEqStr("boundary_quoted_short_u", "err", match parse(quotedString, "\"\\u12\"") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr("boundary_quoted_bad_u", "err", match parse(quotedString, "\"\\u12GZ\"") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr("boundary_quoted_span_short_u", "err", match parse(quotedStringSpan, "\"a\\u12\"") { Ok(_) -> "ok", Err(_) -> "err" });
+  assertEqStr(
+    "boundary_quoted_span_escape",
+    "1:13",
+    match parse(quotedStringSpan, "\"hello\\nworld\"") {
+      Ok(sp) -> intToStr(sp.start) + ":" + intToStr(sp.end),
+      Err(_) -> "err",
+    }
+  );
 
-    // SIMD 16B/32B boundary lengths (15, 16, 17, 31, 32, 33, 64 bytes)
-    let s33 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    assertEqStr("boundary_simd_ident_33", "33", match parse(ident, s33) { Ok(v) -> intToStr(strLen(v)), Err(_) -> "err" });
-    assertEqStr("boundary_simd_quoted_33", "33", match parse(quotedString, "\"" + s33 + "\"") { Ok(v) -> intToStr(strLen(v)), Err(_) -> "err" });
-    assertEqStr(
-        "boundary_simd_takeUntil_32",
-        "32",
-        match parse(terminated(takeUntilByte(59), char(';')), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;") {
-            Ok(v) -> intToStr(strLen(v)),
-            Err(_) -> "err",
-        }
-    );
+  // SIMD 16B/32B boundary lengths (15, 16, 17, 31, 32, 33, 64 bytes)
+  let s33 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  assertEqStr("boundary_simd_ident_33", "33", match parse(ident, s33) { Ok(v) -> intToStr(strLen(v)), Err(_) -> "err" });
+  assertEqStr("boundary_simd_quoted_33", "33", match parse(quotedString, "\"" + s33 + "\"") { Ok(v) -> intToStr(strLen(v)), Err(_) -> "err" });
+  assertEqStr(
+    "boundary_simd_takeUntil_32",
+    "32",
+    match parse(terminated(takeUntilByte(59), char(';')), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;") {
+      Ok(v) -> intToStr(strLen(v)),
+      Err(_) -> "err",
+    }
+  );
 
-    // Large (100 KiB) --dev stack-safety & linearity regressions (no tail-frame overflow at -O0)
-    runLargeDevRegressionChecks();
-    ()
+  // Large (100 KiB) --dev stack-safety & linearity regressions (no tail-frame overflow at -O0)
+  runLargeDevRegressionChecks();
+  ()
 }
 
 def repeatByteStr(b: Int, n: Int): String = {
-    let buf = bytesNew();
-    let k = cellNew(0);
-    while (cellGet(k) < n) {
-        bytesPushByte(buf, b);
-        cellSet(k, cellGet(k) + 1)
-    };
-    bytesToString(buf)
+  let buf = bytesNew();
+  let k = cellNew(0);
+  while (cellGet(k) < n) {
+    bytesPushByte(buf, b);
+    cellSet(k, cellGet(k) + 1)
+  };
+  bytesToString(buf)
 }
 
 def runLargeDevRegressionChecks(): Void = {
-    let a100k = repeatByteStr(97, 102400);
-    assertEqStr(
-        "large_dev_takeWhile_100k",
-        "102400",
-        match parse(takeWhile((b: Int) -> b == 97), a100k) {
-            Ok(v) -> intToStr(strLen(v)),
-            Err(_) -> "err",
-        }
-    );
+  let a100k = repeatByteStr(97, 102400);
+  assertEqStr(
+    "large_dev_takeWhile_100k",
+    "102400",
+    match parse(takeWhile((b: Int) -> b == 97), a100k) {
+      Ok(v) -> intToStr(strLen(v)),
+      Err(_) -> "err",
+    }
+  );
 
-    let ws100k = repeatByteStr(32, 102400) + "ok";
-    assertEqStr(
-        "large_dev_skipSpaces_100k",
-        "ok",
-        match parse(preceded(skipSpaces, tag("ok")), ws100k) {
-            Ok(v) -> v,
-            Err(_) -> "err",
-        }
-    );
+  let ws100k = repeatByteStr(32, 102400) + "ok";
+  assertEqStr(
+    "large_dev_skipSpaces_100k",
+    "ok",
+    match parse(preceded(skipSpaces, tag("ok")), ws100k) {
+      Ok(v) -> v,
+      Err(_) -> "err",
+    }
+  );
 
-    // 2000 lines * 51 bytes = 102000 bytes before error at line 2001, col 1
-    let line51 = repeatByteStr(120, 50) + "\n";
-    let linesBuf = bytesNew();
-    let ln = cellNew(0);
-    while (cellGet(ln) < 2000) {
-        bytesPushStr(linesBuf, line51);
-        cellSet(ln, cellGet(ln) + 1)
-    };
-    bytesPushByte(linesBuf, 33);
-    let errDoc100k = bytesToString(linesBuf);
-    assertEqStr(
-        "large_dev_finishErrorFor_100k",
-        "2001:1:102000:'z'",
-        match parseNamed(preceded(takeWhile((b: Int) -> b == 10 || b == 120), char('z')), "large.txt", errDoc100k) {
-            Ok(_) -> "ok",
-            Err(e) -> intToStr(e.line) + ":" + intToStr(e.col) + ":" + intToStr(e.offset) + ":" + e.expected,
-        }
-    );
+  // 2000 lines * 51 bytes = 102000 bytes before error at line 2001, col 1
+  let line51 = repeatByteStr(120, 50) + "\n";
+  let linesBuf = bytesNew();
+  let ln = cellNew(0);
+  while (cellGet(ln) < 2000) {
+    bytesPushStr(linesBuf, line51);
+    cellSet(ln, cellGet(ln) + 1)
+  };
+  bytesPushByte(linesBuf, 33);
+  let errDoc100k = bytesToString(linesBuf);
+  assertEqStr(
+    "large_dev_finishErrorFor_100k",
+    "2001:1:102000:'z'",
+    match parseNamed(preceded(takeWhile((b: Int) -> b == 10 || b == 120), char('z')), "large.txt", errDoc100k) {
+      Ok(_) -> "ok",
+      Err(e) -> intToStr(e.line) + ":" + intToStr(e.col) + ":" + intToStr(e.offset) + ":" + e.expected,
+    }
+  );
 
-    let halfA = repeatByteStr(97, 50000);
-    let halfB = repeatByteStr(98, 50000);
-    let q100k = "\"" + halfA + "\\n" + halfB + "\"";
-    assertEqStr(
-        "large_dev_quotedString_100k",
-        "100001",
-        match parse(quotedString, q100k) {
-            Ok(v) -> intToStr(strLen(v)),
-            Err(_) -> "err",
-        }
-    );
-    assertEqStr(
-        "large_dev_quotedStringSpan_100k",
-        "1:100003",
-        match parse(quotedStringSpan, q100k) {
-            Ok(sp) -> intToStr(sp.start) + ":" + intToStr(sp.end),
-            Err(_) -> "err",
-        }
-    );
+  let halfA = repeatByteStr(97, 50000);
+  let halfB = repeatByteStr(98, 50000);
+  let q100k = "\"" + halfA + "\\n" + halfB + "\"";
+  assertEqStr(
+    "large_dev_quotedString_100k",
+    "100001",
+    match parse(quotedString, q100k) {
+      Ok(v) -> intToStr(strLen(v)),
+      Err(_) -> "err",
+    }
+  );
+  assertEqStr(
+    "large_dev_quotedStringSpan_100k",
+    "1:100003",
+    match parse(quotedStringSpan, q100k) {
+      Ok(sp) -> intToStr(sp.start) + ":" + intToStr(sp.end),
+      Err(_) -> "err",
+    }
+  );
 
-    let a50k = repeatByteStr(97, 50000);
-    assertEqStr(
-        "large_dev_count_50k",
-        "50000",
-        match parse(count(50000, char('a')), a50k) {
-            Ok(xs) -> intToStr(listLenIter(xs)),
-            Err(_) -> "err",
-        }
-    );
-    assertEqStr(
-        "large_dev_countVec_50k",
-        "50000",
-        match parse(countVec(50000, char('a')), a50k) {
-            Ok(v) -> intToStr(vecLen(v)),
-            Err(_) -> "err",
-        }
-    );
+  let a50k = repeatByteStr(97, 50000);
+  assertEqStr(
+    "large_dev_count_50k",
+    "50000",
+    match parse(count(50000, char('a')), a50k) {
+      Ok(xs) -> intToStr(listLenIter(xs)),
+      Err(_) -> "err",
+    }
+  );
+  assertEqStr(
+    "large_dev_countVec_50k",
+    "50000",
+    match parse(countVec(50000, char('a')), a50k) {
+      Ok(v) -> intToStr(vecLen(v)),
+      Err(_) -> "err",
+    }
+  );
 
-    // P1-1 regression: empty-src `TokCursor` (`src == ""`) preserves logical error offsets (EOF & token spans)
-    let emptyTokCur = newTokCursorEof("", arrayFreeze(arrayNewZeroed(0)), 23, "empty.tok", 0, (x: String) -> x);
-    let _: Result Span ParseFail = eatTok(emptyTokCur, "TOK");
-    let eofTokErr = finishErrorFor(emptyTokCur);
-    assertEqStr(
-        "empty_src_tok_eof_logical_offset",
-        "23:23:1:24",
-        intToStr(eofTokErr.offset) + ":" + intToStr(eofTokErr.endOffset) + ":" + intToStr(eofTokErr.line) + ":" + intToStr(eofTokErr.col)
-    );
-    let spanToks = arrayFreeze(arrayNew(1, TokEntry { kind: "FIRST", span: spanNew(7, 11), hadNewline: false }));
-    let spanTokCur = newTokCursorEof("", spanToks, 23, "empty.tok", 0, (x: String) -> x);
-    let _: Result Span ParseFail = eatTok(spanTokCur, "OTHER");
-    let spanErr = finishErrorFor(spanTokCur);
-    assertEqStr(
-        "empty_src_tok_span_logical_offset",
-        "7:11:1:8",
-        intToStr(spanErr.offset) + ":" + intToStr(spanErr.endOffset) + ":" + intToStr(spanErr.line) + ":" + intToStr(spanErr.col)
-    );
-    ()
+  // P1-1 regression: empty-src `TokCursor` (`src == ""`) preserves logical error offsets (EOF & token spans)
+  let emptyTokCur = newTokCursorEof("", arrayFreeze(arrayNewZeroed(0)), 23, "empty.tok", 0, (x: String) -> x);
+  let _: Result Span ParseFail = eatTok(emptyTokCur, "TOK");
+  let eofTokErr = finishErrorFor(emptyTokCur);
+  assertEqStr(
+    "empty_src_tok_eof_logical_offset",
+    "23:23:1:24",
+    intToStr(eofTokErr.offset) + ":" + intToStr(eofTokErr.endOffset) + ":" + intToStr(eofTokErr.line) + ":" + intToStr(eofTokErr.col)
+  );
+  let spanToks = arrayFreeze(arrayNew(1, TokEntry { kind: "FIRST", span: spanNew(7, 11), hadNewline: false }));
+  let spanTokCur = newTokCursorEof("", spanToks, 23, "empty.tok", 0, (x: String) -> x);
+  let _: Result Span ParseFail = eatTok(spanTokCur, "OTHER");
+  let spanErr = finishErrorFor(spanTokCur);
+  assertEqStr(
+    "empty_src_tok_span_logical_offset",
+    "7:11:1:8",
+    intToStr(spanErr.offset) + ":" + intToStr(spanErr.endOffset) + ":" + intToStr(spanErr.line) + ":" + intToStr(spanErr.col)
+  );
+  ()
 }

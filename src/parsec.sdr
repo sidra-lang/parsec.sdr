@@ -9,9 +9,9 @@
 pub use parsec.core.*
 pub use parsec.byte.*
 pub use parsec.direct.{
-    ParseCursor, ParseAbort, Parse, ByteParse, TokParse,
-    liftParser, liftResult, toParser, reifyParse, runParseCursor,
-    runParse, runParseNamed, runParsePartial, runParseRecovering, runParseWith,
-    runParseTokens, runParseTokensFile, runParseTokensRecovering,
-    tryParse, attempt
+  ParseCursor, ParseAbort, Parse, ByteParse, TokParse,
+  liftParser, liftResult, toParser, reifyParse, runParseCursor,
+  runParse, runParseNamed, runParsePartial, runParseRecovering, runParseWith,
+  runParseTokens, runParseTokensFile, runParseTokensRecovering,
+  tryParse, attempt
 }
