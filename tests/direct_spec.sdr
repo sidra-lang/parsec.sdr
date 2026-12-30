@@ -3,7 +3,8 @@ use std.result.{Result, Ok, Err}
 use std.vec.{Vec, vecLen, vecGetOr, vecNew, vecPush}
 use std.bytes.{bytesNew, bytesPushStr, bytesToString}
 use std.str.{intToStr, strContains, parseInt, isDigitByte, isIdentStartByte}
-use std.list.{listLen, listRev}
+use std.list.listRev
+use std.control.len
 use std.eff.{State, Emit, Fail, Missing, runState, collectEmit, runFail, runMissing}
 use std.simd.byteSetFromStr
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
@@ -329,7 +330,7 @@ def main(): Void = {
         p.skipSpaces();
         parseDJsonVal()
     }) {
-        Ok(VObj(fs)) -> if (listLen(fs) == 2) "jsonOk" else "bad-len",
+        Ok(VObj(fs)) -> if (len(fs) == 2) "jsonOk" else "bad-len",
         Ok(_) -> "bad-val",
         Err(e) -> formatParseError(e),
     });
@@ -365,7 +366,7 @@ def main(): Void = {
         k + "=" + intToStr(v)
     });
     assertEqStr("toParser_in_old_combinators", "2", match parse(oldSepBy(bridgedP, oldSkipSymbol(",")), "a:1, b:2") {
-        Ok(xs) -> intToStr(listLen(xs)),
+        Ok(xs) -> intToStr(len(xs)),
         Err(e) -> formatParseError(e),
     });
 
@@ -569,7 +570,7 @@ def main(): Void = {
         runParse("foo, bar, baz", () -> parseTaggedItems())
     )));
     assertEqStr("effect_compose_ok", "3:9:3", match resOk {
-        Ok(Ok(cnt)) -> intToStr(cnt) + ":" + intToStr(sumChars) + ":" + intToStr(listLen(emitted)),
+        Ok(Ok(cnt)) -> intToStr(cnt) + ":" + intToStr(sumChars) + ":" + intToStr(len(emitted)),
         _ -> "bad",
     });
 
@@ -725,7 +726,7 @@ def main(): Void = {
         match r { Err(msg) -> msg, Ok(_) -> "miss" }
     })));
     assertEqStr("fail_unwind_preserves_state_emit", "stop@0:7:1", match ufRes {
-        Ok((msg, off)) -> msg + "@" + intToStr(off) + ":" + intToStr(ufSt) + ":" + intToStr(listLen(ufEm)),
+        Ok((msg, off)) -> msg + "@" + intToStr(off) + ":" + intToStr(ufSt) + ":" + intToStr(len(ufEm)),
         Err(e) -> formatParseError(e),
     });
 

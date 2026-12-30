@@ -2,7 +2,7 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.listLen
+use std.control.len
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecGetOr}
 use std.bytes.{Bytes, bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.str.{intToStr, isDigitByte, isIdentStartByte}
@@ -1392,7 +1392,7 @@ verified def fillChoiceArr(ps: List (Parser s a), arr: MutArray (Parser s a), id
 pub def choice(ps: List (Parser s a)): Parser s a = match ps {
     Nil -> fail("one of alternatives"),
     Cons(first, _) -> {
-        let n = listLen(ps);
+        let n = len(ps);
         if (n <= 0) fail("one of alternatives")
         else {
             let arr = arrayNew(n, first);
