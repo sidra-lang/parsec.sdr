@@ -1389,7 +1389,7 @@ verified def fillChoiceArr(ps: List (Parser s a), arr: MutArray (Parser s a), id
 }
 
 /// Ordered choice over a list of parsers (flattened into a contiguous `ImmArray` once at build time).
-pub def choice(ps: List (Parser s a)): Parser s a = match ps {
+pub verified def choice(ps: List (Parser s a)): Parser s a = match ps {
     Nil -> fail("one of alternatives"),
     Cons(first, _) -> {
         let n = len(ps);
