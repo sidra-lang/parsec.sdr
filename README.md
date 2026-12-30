@@ -7,7 +7,7 @@ Zero-dependency, Sidra-native, compiler-grade parser combinators & Direct-Style 
 - **Direct-Style algebraic-effect parsing (`parsec.direct` — L1 Cursor + L2 Abort, zero L3, zero closure allocation)**:
   - Orthogonal effect split: pure **Layer 1** `effect ParseCursor s` (tail-resumptive cursor evidence, installed once at `runParse*`) + dedicated **Layer 2** `effect ParseAbort` (abortive failure with LIFO `defer` unwinding, zero collision with user `std.eff.Fail e`), aliased as `Parse s`, `ByteParse`, and `TokParse t`.
   - Write grammars as plain `def` functions using native `while` loops, ordinary `let` statements, and zero-closure direct combinators (`orElse`, `tryParse`, `attempt`, `opt`, `manyVec`, `sepByVec`, `between`, `delimited`, `pratt*`, `recover`).
-  - Bidirectional compatibility bridge: `instance Reflect (Parser s a) a {ParseCursor s, ParseAbort}` lets any existing `Parser s a` / `ByteParser a` / `TokParser t a` run with `?` inside Direct-Style code (`quotedString?`, `floatLit?`, `ident?`), alongside `liftParser`, `liftResult`, `toParser`, `reifyParse`, and `runParseCursor`.
+  - Bidirectional compatibility bridge: `liftParser` lets any existing `Parser s a` / `ByteParser a` / `TokParser t a` run inside Direct-Style code (`liftParser(quotedString)`), alongside `liftResult`, `toParser`, `reifyParse`, and `runParseCursor`.
 - **Classic transparent `Parser s a` combinators (100% backwards-compatible)**:
   - `pub type Parser s a = s -> Result a ParseFail` — a transparent function alias over register-unboxed `Result a ParseFail` (`{ i32, a, i32 }`, zero heap allocations on both `Ok` and `Err`).
   - Write grammar rules as plain Sidra `def` functions using native `?` and ordinary mutual recursion — zero Haskell-style currying operators (`<$>`/`<*>`/`*>`/`<*`/`>>=`) or `MkParser` wrappers — while composing seamlessly with `<|>`, `sepByVec`, `sepEndByVec`, `between`, `delimited`, `opt`, `manyVec`, `pratt`, and `recover`.
@@ -29,7 +29,7 @@ Add `parsec` to your `sidra.toml`:
 
 ```toml
 [deps]
-parsec = { git = "github.com/sidra-lang/parsec.sdr", version = "0.3.1" }
+parsec = { git = "github.com/sidra-lang/parsec.sdr", version = "0.4.3" }
 ```
 
 ## Quick Example (Direct-Style `effect ParseCursor` L1 + `ParseAbort` L2)
@@ -57,9 +57,9 @@ def parseOp(): InfixInfo Int / ByteParse = {
 def parseExpr(): Int / ByteParse =
     p.prattInfix(() -> parseAtom(), () -> parseOp(), (a, op, b) -> if (op == 43) a + b else a * b)
 
-// Legacy `ByteParser` combinators lift seamlessly via `Reflect` (`?`):
+// Legacy `ByteParser` combinators lift seamlessly via `liftParser`:
 def parseNamedValue(): (String, Int) / ByteParse = {
-    let name = quotedString?;
+    let name = p.liftParser(quotedString);
     p.skipSpaces();
     p.expectSymbol("=", "write `\"name\" = <expr>`");
     (name, parseExpr())
@@ -78,7 +78,7 @@ def parseNamedValue(): (String, Int) / ByteParse = {
 
 ## Migrating from `v0.2.x` to `v0.3.0`
 
-`v0.3.x` moves all explicit diagnostic spans, lazy token readers, custom EOF offsets, and 64-bit monotonic `pushToken` stamps directly onto their owner values (`CursorCtx`, `TokCursor`, `TokSnap`), eliminating all global mutable state so discarded cursors/closures are immediately collected by GC and `pushToken` / `curSave` / `curRestore` / `curMoved` execute in strict `O(1)` time regardless of both parse history and current `pushed` stack depth.
+`v0.3.x` moves all explicit diagnostic spans, lazy token readers, custom EOF offsets, and 64-bit monotonic `pushToken` stamps directly onto their owner values (`CursorCtx`, `TokCursor`, `TokSnap`), eliminating all global mutable state so discarded cursors/closures are immediately reclaimed by Perceus RC and `pushToken` / `curSave` / `curRestore` / `curMoved` execute in strict `O(1)` time regardless of both parse history and current `pushed` stack depth.
 
 - **Unchanged (100% source-compatible)**: `Parser`, `ByteParser`, `TokParser`, the 10-method `Cursor` concept, 4-field `ByteCursor`, `newByteCursor`, `newTokCursor`, `newTokCursorEof`, `newTokCursorLazy`, `parse*`, `parseTokens*`, `tokenize*`, and all combinators / scanners.
 - **Low-level struct & snapshot updates**:
