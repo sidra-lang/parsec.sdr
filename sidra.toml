@@ -1,5 +1,5 @@
 name = "parsec"
-version = "0.4.2"
+version = "0.4.3"
 src_dir = "src"
 tests = ["tests/spec.sdr", "tests/direct_spec.sdr"]
 benches = ["benches/bench_parsec.sdr"]
