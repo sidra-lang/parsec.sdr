@@ -781,47 +781,49 @@ pub def (Cursor s snap) => delimited(
   res
 }
 
-/// Parse zero or more occurrences of `item` into a `Vec a` using a native `while` loop.
+/// Parse zero or more occurrences of `item` into a `Vec a` using a register state loop.
 pub def (Cursor s snap) => manyVec(item: () -> a / { Parse s | e }): Vec a / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
   let out: Vec a = vecNew();
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  for (savedCommitted = ctxIsCommitted(ctxCell)) {
+    let nextOpt = {
+      let snap = curSave(s);
+      resetBranchErr(ctxCell, false);
+      let settled = cell false;
+      defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+      };
+      match item() {
+        v -> {
+          settled <- true;
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          vecPush(out, v);
+          if (!curMoved(s, snap)) {
+            resetBranchErr(ctxCell, nextCommitted);
+            None
+          } else Some(nextCommitted)
+        },
+        effect ParseAbort.abort(err) -> {
+          settled <- true;
+          if (ctxIsCommitted (ctxCell)) {
+            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+          } else {
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            None
+          }
+        },
+      }
     };
-    match item() {
-      v -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        vecPush(out, v);
-        if (!curMoved(s, snap)) {
-          resetBranchErr(ctxCell, nextCommitted);
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
+    match nextOpt {
+      Some(nextCommitted) -> continue(nextCommitted),
+      None -> out,
     }
-  };
-  out
+  }
 }
 
-/// Parse one or more occurrences of `item` into a `Vec a` using a native `while` loop.
+/// Parse one or more occurrences of `item` into a `Vec a` using a register state loop.
 pub def (Cursor s snap) => many1Vec(item: () -> a / { Parse s | e }): Vec a / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
@@ -829,66 +831,66 @@ pub def (Cursor s snap) => many1Vec(item: () -> a / { Parse s | e }): Vec a / { 
     v -> v,
     effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
   };
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
   let out: Vec a = vecNew();
   vecPush(out, first);
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  for (savedCommitted = ctxIsCommitted(ctxCell)) {
+    let nextOpt = {
+      let snap = curSave(s);
+      resetBranchErr(ctxCell, false);
+      let settled = cell false;
+      defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+      };
+      match item() {
+        v -> {
+          settled <- true;
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          vecPush(out, v);
+          if (!curMoved(s, snap)) {
+            resetBranchErr(ctxCell, nextCommitted);
+            None
+          } else Some(nextCommitted)
+        },
+        effect ParseAbort.abort(err) -> {
+          settled <- true;
+          if (ctxIsCommitted (ctxCell)) {
+            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+          } else {
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            None
+          }
+        },
+      }
     };
-    match item() {
-      v -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        vecPush(out, v);
-        if (!curMoved(s, snap)) {
-          resetBranchErr(ctxCell, nextCommitted);
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
+    match nextOpt {
+      Some(nextCommitted) -> continue(nextCommitted),
+      None -> out,
     }
-  };
-  out
+  }
 }
 
-/// Repeatedly parse `item` into a `Vec a` until `endP` succeeds (native `while` loop).
+/// Repeatedly parse `item` into a `Vec a` until `endP` succeeds.
 pub def (Cursor s snap) => manyUntilVec(
   item: () -> a / { Parse s | e },
   endP: () -> endT / { Parse s | e }
 ): Vec a / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
   let out: Vec a = vecNew();
-  let going = cell true;
-  while (@going) {
+  for (savedCommitted = ctxIsCommitted(ctxCell)) {
     let ended = {
       let snap = curSave(s);
       let savedCtx = @ctxCell;
       resetBranchErr(ctxCell, false);
       let settled = cell false;
       defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
       };
       match endP() {
         _ -> {
           settled <- true;
-          let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
           resetBranchErr(ctxCell, nextCommitted);
           true
         },
@@ -897,78 +899,77 @@ pub def (Cursor s snap) => manyUntilVec(
           if (ctxIsCommitted (ctxCell)) {
             ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
           } else if (curAtEnd (s)) {
-            if (@savedCommitted) ctxSetCommitted(ctxCell, true);
+            if (savedCommitted) ctxSetCommitted(ctxCell, true);
             ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
           } else {
             curRestore(s, snap);
             restoreSavedCtxClean(ctxCell, savedCtx);
-            if (@savedCommitted) ctxSetCommitted(ctxCell, true);
+            if (savedCommitted) ctxSetCommitted(ctxCell, true);
             false
           }
         },
       }
     };
     if (ended) {
-      going <- false
+      out
     } else {
       let itemSnap = curSave(s);
       let v = match item() {
         okVal -> okVal,
         effect ParseAbort.abort(itemErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, itemErr)),
       };
-      let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-      savedCommitted <- nextCommitted;
+      let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
       vecPush(out, v);
       if (!curMoved(s, itemSnap)) {
         resetBranchErr(ctxCell, nextCommitted);
-        going <- false
-      }
+        out
+      } else continue(nextCommitted)
     }
-  };
-  out
+  }
 }
 
-/// Parse zero or more occurrences of `item` into a `List a` using a native `while` loop.
+/// Parse zero or more occurrences of `item` into a `List a` using a register state loop.
 pub def (Cursor s snap) => many(item: () -> a / { Parse s | e }): List a / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let acc: Cell (List a) = cell Nil;
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  let acc =
+    for (savedCommitted = ctxIsCommitted(ctxCell), curAcc: List a = Nil) {
+      let nextOpt = {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+          if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+          v -> {
+            settled <- true;
+            let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+            let nextAcc = Cons(v, curAcc);
+            if (!curMoved(s, snap)) {
+              resetBranchErr(ctxCell, nextCommitted);
+              (false, nextCommitted, nextAcc)
+            } else (true, nextCommitted, nextAcc)
+          },
+          effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted (ctxCell)) {
+              ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+              curRestore(s, snap);
+              swallowBranchFail(ctxCell, err, savedCommitted);
+              (false, savedCommitted, curAcc)
+            }
+          },
+        }
+      };
+      let (keepGoing, nextCommitted, nextAcc) = nextOpt;
+      if (keepGoing) continue(nextCommitted, nextAcc) else nextAcc
     };
-    match item() {
-      v -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        acc <- Cons(v, @acc);
-        if (!curMoved(s, snap)) {
-          resetBranchErr(ctxCell, nextCommitted);
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
-    }
-  };
-  revListIter(@acc)
+  revListIter(acc)
 }
 
-/// Parse one or more occurrences of `item` into a `List a` using a native `while` loop.
+/// Parse one or more occurrences of `item` into a `List a` using a register state loop.
 pub def (Cursor s snap) => many1(item: () -> a / { Parse s | e }): List a / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
@@ -976,80 +977,84 @@ pub def (Cursor s snap) => many1(item: () -> a / { Parse s | e }): List a / { Pa
     v -> v,
     effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
   };
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let acc: Cell (List a) = cell Cons(first, Nil);
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  let acc =
+    for (savedCommitted = ctxIsCommitted(ctxCell), curAcc: List a = Cons(first, Nil)) {
+      let nextOpt = {
+        let snap = curSave(s);
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+          if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+          v -> {
+            settled <- true;
+            let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+            let nextAcc = Cons(v, curAcc);
+            if (!curMoved(s, snap)) {
+              resetBranchErr(ctxCell, nextCommitted);
+              (false, nextCommitted, nextAcc)
+            } else (true, nextCommitted, nextAcc)
+          },
+          effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted (ctxCell)) {
+              ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+              curRestore(s, snap);
+              swallowBranchFail(ctxCell, err, savedCommitted);
+              (false, savedCommitted, curAcc)
+            }
+          },
+        }
+      };
+      let (keepGoing, nextCommitted, nextAcc) = nextOpt;
+      if (keepGoing) continue(nextCommitted, nextAcc) else nextAcc
     };
-    match item() {
-      v -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        acc <- Cons(v, @acc);
-        if (!curMoved(s, snap)) {
-          resetBranchErr(ctxCell, nextCommitted);
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
-    }
-  };
-  revListIter(@acc)
+  revListIter(acc)
 }
 
-/// Parse and discard zero or more occurrences of `item` (zero allocation, native `while` loop).
+/// Parse and discard zero or more occurrences of `item` (zero allocation).
 pub def (Cursor s snap) => skipMany(item: () -> a / { Parse s | e }): Void / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  for (savedCommitted = ctxIsCommitted(ctxCell)) {
+    let nextOpt = {
+      let snap = curSave(s);
+      resetBranchErr(ctxCell, false);
+      let settled = cell false;
+      defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+      };
+      match item() {
+        _ -> {
+          settled <- true;
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          if (!curMoved(s, snap)) {
+            resetBranchErr(ctxCell, nextCommitted);
+            None
+          } else Some(nextCommitted)
+        },
+        effect ParseAbort.abort(err) -> {
+          settled <- true;
+          if (ctxIsCommitted (ctxCell)) {
+            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+          } else {
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            None
+          }
+        },
+      }
     };
-    match item() {
-      _ -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        if (!curMoved(s, snap)) {
-          resetBranchErr(ctxCell, nextCommitted);
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
+    match nextOpt {
+      Some(nextCommitted) -> continue(nextCommitted),
+      None -> (),
     }
   }
 }
 
-/// Parse and discard one or more occurrences of `item` (zero allocation, native `while` loop).
+/// Parse and discard one or more occurrences of `item` (zero allocation).
 pub def (Cursor s snap) => skipMany1(item: () -> a / { Parse s | e }): Void / { Parse s | e } = {
   let ctxCell = curCtx(ParseCursor.cursor());
   let _ = match item() {
@@ -1067,40 +1072,38 @@ pub def (Cursor s snap) => foldMany(
 ): b / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let acc = cell init;
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  for (savedCommitted = ctxIsCommitted(ctxCell), acc = init) {
+    let stepRes = {
+      let snap = curSave(s);
+      resetBranchErr(ctxCell, false);
+      let settled = cell false;
+      defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+      };
+      match item() {
+        v -> {
+          settled <- true;
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          resetBranchErr(ctxCell, nextCommitted);
+          let nextAcc = step(acc, v);
+          if (!curMoved(s, snap)) (false, nextCommitted, nextAcc)
+          else (true, nextCommitted, nextAcc)
+        },
+        effect ParseAbort.abort(err) -> {
+          settled <- true;
+          if (ctxIsCommitted (ctxCell)) {
+            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+          } else {
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            (false, savedCommitted, acc)
+          }
+        },
+      }
     };
-    match item() {
-      v -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        resetBranchErr(ctxCell, nextCommitted);
-        acc <- step(@acc, v);
-        if (!curMoved(s, snap)) {
-          going <- false
-        }
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
-          curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
-    }
-  };
-  @acc
+    let (keepGoing, nextCommitted, nextAcc) = stepRes;
+    if (keepGoing) continue(nextCommitted, nextAcc) else nextAcc
+  }
 }
 
 def (Cursor s snap) => sepByVecTail(
@@ -1110,16 +1113,14 @@ def (Cursor s snap) => sepByVecTail(
   sep: () -> sepT / { Parse s | e },
   out: Vec a,
   initCommitted: Bool
-): Vec a / { Parse s | e } = {
-  let savedCommitted = cell initCommitted;
-  let going = cell true;
-  while (@going) {
+): Vec a / { Parse s | e } =
+  for (savedCommitted = initCommitted) {
     let snap = curSave(s);
     let gotSep = {
       resetBranchErr(ctxCell, false);
       let settled = cell false;
       defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
       };
       match sep() {
         _ -> { settled <- true; true },
@@ -1129,43 +1130,47 @@ def (Cursor s snap) => sepByVecTail(
             ParseAbort.abort(ensureErrRecorded(ctxCell, err))
           } else {
             curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
+            swallowBranchFail(ctxCell, err, savedCommitted);
             false
           }
         },
       }
     };
     if (!gotSep) {
-      going <- false
+      out
     } else {
-      let sepCut = ctxIsCommitted(ctxCell);
-      let sepCommitted = @savedCommitted || sepCut;
-      resetBranchErr(ctxCell, sepCut);
-      let settled = cell false;
-      defer {
-        if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+      let nextOpt = {
+        let sepCut = ctxIsCommitted(ctxCell);
+        let sepCommitted = savedCommitted || sepCut;
+        resetBranchErr(ctxCell, sepCut);
+        let settled = cell false;
+        defer {
+          if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match item() {
+          v -> {
+            settled <- true;
+            vecPush(out, v);
+            Some(sepCommitted || ctxIsCommitted(ctxCell))
+          },
+          effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted (ctxCell)) {
+              ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+              curRestore(s, snap);
+              swallowBranchFail(ctxCell, err, savedCommitted);
+              None
+            }
+          },
+        }
       };
-      match item() {
-        v -> {
-          settled <- true;
-          savedCommitted <- sepCommitted || ctxIsCommitted(ctxCell);
-          vecPush(out, v)
-        },
-        effect ParseAbort.abort(err) -> {
-          settled <- true;
-          if (ctxIsCommitted (ctxCell)) {
-            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-          } else {
-            curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
-            going <- false
-          }
-        },
+      match nextOpt {
+        Some(nextCommitted) -> continue(nextCommitted),
+        None -> out,
       }
     }
-  };
-  out
-}
+  }
 
 /// Parse zero or more `item` separated by `sep` into a `Vec a` (native `while` loop).
 pub def (Cursor s snap) => sepByVec(
@@ -1249,61 +1254,64 @@ def (Cursor s snap) => sepByListTail(
   first: a,
   initCommitted: Bool
 ): List a / { Parse s | e } = {
-  let savedCommitted = cell initCommitted;
-  let acc: Cell (List a) = cell Cons(first, Nil);
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    let gotSep = {
-      resetBranchErr(ctxCell, false);
-      let settled = cell false;
-      defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+  let acc =
+    for (savedCommitted = initCommitted, curAcc: List a = Cons(first, Nil)) {
+      let snap = curSave(s);
+      let gotSep = {
+        resetBranchErr(ctxCell, false);
+        let settled = cell false;
+        defer {
+          if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+        };
+        match sep() {
+          _ -> { settled <- true; true },
+          effect ParseAbort.abort(err) -> {
+            settled <- true;
+            if (ctxIsCommitted (ctxCell)) {
+              ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+            } else {
+              curRestore(s, snap);
+              swallowBranchFail(ctxCell, err, savedCommitted);
+              false
+            }
+          },
+        }
       };
-      match sep() {
-        _ -> { settled <- true; true },
-        effect ParseAbort.abort(err) -> {
-          settled <- true;
-          if (ctxIsCommitted (ctxCell)) {
-            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-          } else {
-            curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
-            false
+      if (!gotSep) {
+        curAcc
+      } else {
+        let nextOpt = {
+          let sepCut = ctxIsCommitted(ctxCell);
+          let sepCommitted = savedCommitted || sepCut;
+          resetBranchErr(ctxCell, sepCut);
+          let settled = cell false;
+          defer {
+            if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+          };
+          match item() {
+            v -> {
+              settled <- true;
+              Some((sepCommitted || ctxIsCommitted(ctxCell), Cons(v, curAcc)))
+            },
+            effect ParseAbort.abort(err) -> {
+              settled <- true;
+              if (ctxIsCommitted (ctxCell)) {
+                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+              } else {
+                curRestore(s, snap);
+                swallowBranchFail(ctxCell, err, savedCommitted);
+                None
+              }
+            },
           }
-        },
+        };
+        match nextOpt {
+          Some((nextCommitted, nextAcc)) -> continue(nextCommitted, nextAcc),
+          None -> curAcc,
+        }
       }
     };
-    if (!gotSep) {
-      going <- false
-    } else {
-      let sepCut = ctxIsCommitted(ctxCell);
-      let sepCommitted = @savedCommitted || sepCut;
-      resetBranchErr(ctxCell, sepCut);
-      let settled = cell false;
-      defer {
-        if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
-      };
-      match item() {
-        v -> {
-          settled <- true;
-          savedCommitted <- sepCommitted || ctxIsCommitted(ctxCell);
-          acc <- Cons(v, @acc)
-        },
-        effect ParseAbort.abort(err) -> {
-          settled <- true;
-          if (ctxIsCommitted (ctxCell)) {
-            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-          } else {
-            curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
-            going <- false
-          }
-        },
-      }
-    }
-  };
-  revListIter(@acc)
+  revListIter(acc)
 }
 
 /// Parse zero or more `item` separated by `sep` into a `List a` (native `while` loop).
@@ -1386,87 +1394,87 @@ pub def (Cursor s snap) => sepEndByUntilVec(
 ): (Vec a, endT) / { Parse s | e } = {
   let s = ParseCursor.cursor();
   let ctxCell = curCtx(s);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
   let out: Vec a = vecNew();
-  let result: Cell (Option endT) = cell None;
-  while (match @result { None -> true, Some(_) -> false }) {
-    let ended = {
-      let snap = curSave(s);
-      let savedCtx = @ctxCell;
-      resetBranchErr(ctxCell, false);
-      let settled = cell false;
-      defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
-      };
-      match endP() {
-        endVal -> {
-          settled <- true;
-          let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-          resetBranchErr(ctxCell, nextCommitted);
-          result <- Some(endVal);
-          true
-        },
-        effect ParseAbort.abort(endErr) -> {
-          settled <- true;
-          if (ctxIsCommitted (ctxCell)) {
-            ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
-          } else {
-            curRestore(s, snap);
-            restoreSavedCtxClean(ctxCell, savedCtx);
-            if (@savedCommitted) ctxSetCommitted(ctxCell, true);
-            false
-          }
-        },
-      }
-    };
-    if (!ended) {
-      let v = match item() {
-        okVal -> okVal,
-        effect ParseAbort.abort(itemErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, itemErr)),
-      };
-      let itemCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-      vecPush(out, v);
-      let gotSep = {
-        let sepSnap = curSave(s);
-        let savedCtx2 = @ctxCell;
+  let endVal =
+    for (savedCommitted = ctxIsCommitted(ctxCell)) {
+      let endOpt = {
+        let snap = curSave(s);
+        let savedCtx = @ctxCell;
         resetBranchErr(ctxCell, false);
         let settled = cell false;
         defer {
-          if (!@settled && itemCommitted) ctxSetCommitted(ctxCell, true)
+          if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
         };
-        match sep() {
-          _ -> {
+        match endP() {
+          ev -> {
             settled <- true;
-            savedCommitted <- itemCommitted || ctxIsCommitted(ctxCell);
-            true
+            let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+            resetBranchErr(ctxCell, nextCommitted);
+            Some(ev)
           },
-          effect ParseAbort.abort(sepErr) -> {
+          effect ParseAbort.abort(endErr) -> {
             settled <- true;
             if (ctxIsCommitted (ctxCell)) {
-              ParseAbort.abort(ensureErrRecorded(ctxCell, sepErr))
+              ParseAbort.abort(ensureErrRecorded(ctxCell, endErr))
             } else {
-              curRestore(s, sepSnap);
-              restoreSavedCtxClean(ctxCell, savedCtx2);
-              if (itemCommitted) ctxSetCommitted(ctxCell, true);
-              false
+              curRestore(s, snap);
+              restoreSavedCtxClean(ctxCell, savedCtx);
+              if (savedCommitted) ctxSetCommitted(ctxCell, true);
+              None
             }
           },
         }
       };
-      if (!gotSep) {
-        let endVal = match endP() {
-          ev -> ev,
-          effect ParseAbort.abort(endErr2) -> ParseAbort.abort(ensureErrRecorded(ctxCell, endErr2)),
-        };
-        resetBranchErr(ctxCell, itemCommitted || ctxIsCommitted(ctxCell));
-        result <- Some(endVal)
+      match endOpt {
+        Some(ev) -> ev,
+        None -> {
+          let v = match item() {
+            okVal -> okVal,
+            effect ParseAbort.abort(itemErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, itemErr)),
+          };
+          let itemCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          vecPush(out, v);
+          let sepOpt = {
+            let sepSnap = curSave(s);
+            let savedCtx2 = @ctxCell;
+            resetBranchErr(ctxCell, false);
+            let settled = cell false;
+            defer {
+              if (!@settled && itemCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match sep() {
+              _ -> {
+                settled <- true;
+                Some(itemCommitted || ctxIsCommitted(ctxCell))
+              },
+              effect ParseAbort.abort(sepErr) -> {
+                settled <- true;
+                if (ctxIsCommitted (ctxCell)) {
+                  ParseAbort.abort(ensureErrRecorded(ctxCell, sepErr))
+                } else {
+                  curRestore(s, sepSnap);
+                  restoreSavedCtxClean(ctxCell, savedCtx2);
+                  if (itemCommitted) ctxSetCommitted(ctxCell, true);
+                  None
+                }
+              },
+            }
+          };
+          match sepOpt {
+            Some(nextCommitted) -> continue(nextCommitted),
+            None -> {
+              let ev = match endP() {
+                e2 -> e2,
+                effect ParseAbort.abort(endErr2) -> ParseAbort.abort(ensureErrRecorded(ctxCell, endErr2)),
+              };
+              resetBranchErr(ctxCell, itemCommitted || ctxIsCommitted(ctxCell));
+              ev
+            },
+          }
+        },
       }
-    }
-  };
-  match @result {
-    Some(ev) -> (out, ev),
-    None -> fail("closing delimiter"),
-  }
+    };
+  (out, endVal)
 }
 
 /// `List` variant of `sepEndByUntilVec`.
@@ -1476,16 +1484,17 @@ pub def (Cursor s snap) => sepEndByUntil(
   endP: () -> endT / { Parse s | e }
 ): (List a, endT) / { Parse s | e } = {
   let (v, ev) = sepEndByUntilVec(item, sep, endP);
-  let acc: Cell (List a) = cell Nil;
-  let i = cell (vecLen(v) - 1);
-  while (@i >= 0) {
-    match std.vec.vecGet(v, @i) {
-      Some(x) -> acc <- Cons(x, @acc),
-      None -> (),
+  let xs =
+    for (i = vecLen(v) - 1, acc: List a = Nil) {
+      if (i >= 0) {
+        let nextAcc = match std.vec.vecGet(v, i) {
+          Some(x) -> Cons(x, acc),
+          None -> acc,
+        };
+        continue(i - 1, nextAcc)
+      } else acc
     };
-    i <- @i - 1
-  };
-  (@acc, ev)
+  (xs, ev)
 }
 
 /// Streaming left-fold over zero or more `item` separated by `sep` (zero intermediate container).
@@ -1526,17 +1535,14 @@ pub def (Cursor s snap) => foldSepBy(
   };
   match firstOpt {
     None -> init,
-    Some((first, initCommitted)) -> {
-      let acc = cell step(init, first);
-      let savedCommitted = cell initCommitted;
-      let going = cell true;
-      while (@going) {
+    Some((first, initCommitted)) ->
+      for (savedCommitted = initCommitted, acc = step(init, first)) {
         let snap = curSave(s);
         let gotSep = {
           resetBranchErr(ctxCell, false);
           let settled = cell false;
           defer {
-            if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+            if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
           };
           match sep() {
             _ -> { settled <- true; true },
@@ -1546,71 +1552,73 @@ pub def (Cursor s snap) => foldSepBy(
                 ParseAbort.abort(ensureErrRecorded(ctxCell, err))
               } else {
                 curRestore(s, snap);
-                swallowBranchFail(ctxCell, err, @savedCommitted);
+                swallowBranchFail(ctxCell, err, savedCommitted);
                 false
               }
             },
           }
         };
         if (!gotSep) {
-          going <- false
+          acc
         } else {
-          let sepCut = ctxIsCommitted(ctxCell);
-          let sepCommitted = @savedCommitted || sepCut;
-          resetBranchErr(ctxCell, sepCut);
-          let settled = cell false;
-          defer {
-            if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+          let nextOpt = {
+            let sepCut = ctxIsCommitted(ctxCell);
+            let sepCommitted = savedCommitted || sepCut;
+            resetBranchErr(ctxCell, sepCut);
+            let settled = cell false;
+            defer {
+              if (!@settled && sepCommitted) ctxSetCommitted(ctxCell, true)
+            };
+            match item() {
+              v -> {
+                settled <- true;
+                let nextCommitted = sepCommitted || ctxIsCommitted(ctxCell);
+                resetBranchErr(ctxCell, nextCommitted);
+                Some((nextCommitted, step(acc, v)))
+              },
+              effect ParseAbort.abort(err) -> {
+                settled <- true;
+                if (ctxIsCommitted (ctxCell)) {
+                  ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+                } else {
+                  curRestore(s, snap);
+                  swallowBranchFail(ctxCell, err, savedCommitted);
+                  None
+                }
+              },
+            }
           };
-          match item() {
-            v -> {
-              settled <- true;
-              let nextCommitted = sepCommitted || ctxIsCommitted(ctxCell);
-              savedCommitted <- nextCommitted;
-              resetBranchErr(ctxCell, nextCommitted);
-              acc <- step(@acc, v)
-            },
-            effect ParseAbort.abort(err) -> {
-              settled <- true;
-              if (ctxIsCommitted (ctxCell)) {
-                ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-              } else {
-                curRestore(s, snap);
-                swallowBranchFail(ctxCell, err, @savedCommitted);
-                going <- false
-              }
-            },
+          match nextOpt {
+            Some((nextCommitted, nextAcc)) -> continue(nextCommitted, nextAcc),
+            None -> acc,
           }
         }
-      };
-      @acc
-    },
+      },
   }
 }
 
-/// Parse exactly `n` occurrences of `item` into a `Vec a` (native `while` loop).
+/// Parse exactly `n` occurrences of `item` into a `Vec a`.
 pub def countVec(n: Int, item: () -> a / { Parse s | e }): Vec a / { Parse s | e } = {
   let out: Vec a = vecNew();
-  let i = cell 0;
-  while (@i < n) {
-    vecPush(out, item());
-    i <- @i + 1
-  };
-  out
+  for (i = 0) {
+    if (i < n) {
+      vecPush(out, item());
+      continue(i + 1)
+    } else out
+  }
 }
 
-/// Parse exactly `n` occurrences of `item` into a `List a` (native `while` loop).
+/// Parse exactly `n` occurrences of `item` into a `List a`.
 pub def count(n: Int, item: () -> a / { Parse s | e }): List a / { Parse s | e } = {
-  let acc: Cell (List a) = cell Nil;
-  let i = cell 0;
-  while (@i < n) {
-    acc <- Cons(item(), @acc);
-    i <- @i + 1
-  };
-  revListIter(@acc)
+  let acc =
+    for (i = 0, curAcc: List a = Nil) {
+      if (i < n) continue(i + 1, Cons(item(), curAcc))
+      else curAcc
+    };
+  revListIter(acc)
 }
 
-/// Left-associative infix chain `term (op term)*` in a native `while` loop (zero list allocation).
+/// Left-associative infix chain `term (op term)*` (zero list allocation).
 pub def (Cursor s snap) => chainl1(
   term: () -> a / { Parse s | e },
   op: () -> ((a, a) -> a) / { Parse s | e }
@@ -1621,16 +1629,13 @@ pub def (Cursor s snap) => chainl1(
     v -> v,
     effect ParseAbort.abort(err) -> ParseAbort.abort(ensureErrRecorded(ctxCell, err)),
   };
-  let acc = cell first;
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let going = cell true;
-  while (@going) {
+  for (savedCommitted = ctxIsCommitted(ctxCell), acc = first) {
     let snap = curSave(s);
     let opOpt = {
       resetBranchErr(ctxCell, false);
       let settled = cell false;
       defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
       };
       match op() {
         combine -> { settled <- true; Some(combine) },
@@ -1640,30 +1645,28 @@ pub def (Cursor s snap) => chainl1(
             ParseAbort.abort(ensureErrRecorded(ctxCell, err))
           } else {
             curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
+            swallowBranchFail(ctxCell, err, savedCommitted);
             None
           }
         },
       }
     };
     match opOpt {
-      None -> going <- false,
+      None -> acc,
       Some(combine) -> {
-        let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+        let opCommitted = savedCommitted || ctxIsCommitted(ctxCell);
         resetBranchErr(ctxCell, opCommitted);
         let rhs = match term() {
           v -> v,
           effect ParseAbort.abort(rhsErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, rhsErr)),
         };
-        savedCommitted <- opCommitted || ctxIsCommitted(ctxCell);
-        acc <- combine(@acc, rhs)
+        continue(opCommitted || ctxIsCommitted(ctxCell), combine(acc, rhs))
       },
     }
-  };
-  @acc
+  }
 }
 
-/// Right-associative infix chain `term (op term)*` in a native `while` loop.
+/// Right-associative infix chain `term (op term)*`.
 pub def (Cursor s snap) => chainr1(
   term: () -> a / { Parse s | e },
   op: () -> ((a, a) -> a) / { Parse s | e }
@@ -1677,15 +1680,13 @@ pub def (Cursor s snap) => chainr1(
   let vals: Vec a = vecNew();
   let ops: Vec ((a, a) -> a) = vecNew();
   vecPush(vals, first);
-  let savedCommitted = cell ctxIsCommitted(ctxCell);
-  let going = cell true;
-  while (@going) {
+  for (savedCommitted = ctxIsCommitted(ctxCell)) {
     let snap = curSave(s);
     let opOpt = {
       resetBranchErr(ctxCell, false);
       let settled = cell false;
       defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
       };
       match op() {
         combine -> { settled <- true; Some(combine) },
@@ -1695,39 +1696,36 @@ pub def (Cursor s snap) => chainr1(
             ParseAbort.abort(ensureErrRecorded(ctxCell, err))
           } else {
             curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
+            swallowBranchFail(ctxCell, err, savedCommitted);
             None
           }
         },
       }
     };
     match opOpt {
-      None -> going <- false,
+      None -> (),
       Some(combine) -> {
-        let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+        let opCommitted = savedCommitted || ctxIsCommitted(ctxCell);
         resetBranchErr(ctxCell, opCommitted);
         let rhs = match term() {
           v -> v,
           effect ParseAbort.abort(rhsErr) -> ParseAbort.abort(ensureErrRecorded(ctxCell, rhsErr)),
         };
-        savedCommitted <- opCommitted || ctxIsCommitted(ctxCell);
         vecPush(ops, combine);
-        vecPush(vals, rhs)
+        vecPush(vals, rhs);
+        continue(opCommitted || ctxIsCommitted(ctxCell))
       },
     }
   };
   let nOps = vecLen(ops);
-  let acc = cell vecGetOr(vals, nOps, first);
   let noop: (a, a) -> a = (x, _) -> x;
-  let k = cell (nOps - 1);
-  while (@k >= 0) {
-    let idx = @k;
-    let lhs = vecGetOr(vals, idx, first);
-    let combine = vecGetOr(ops, idx, noop);
-    acc <- combine(lhs, @acc);
-    k <- idx - 1
-  };
-  @acc
+  for (idx = nOps - 1, acc = vecGetOr(vals, nOps, first)) {
+    if (idx >= 0) {
+      let lhs = vecGetOr(vals, idx, first);
+      let combine = vecGetOr(ops, idx, noop);
+      continue(idx - 1, combine(lhs, acc))
+    } else acc
+  }
 }
 
 // ============================================================================
@@ -1740,45 +1738,45 @@ def (Cursor s snap) => prattPostfixDirectLoop(
   postfixStep: a -> Option a / { Parse s | e },
   initCommitted: Bool,
   initAcc: a
-): a / { Parse s | e } = {
-  let savedCommitted = cell initCommitted;
-  let acc = cell initAcc;
-  let going = cell true;
-  while (@going) {
-    let snap = curSave(s);
-    resetBranchErr(ctxCell, false);
-    let settled = cell false;
-    defer {
-      if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
-    };
-    match postfixStep(@acc) {
-      Some(nextAcc) -> {
-        settled <- true;
-        let nextCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
-        savedCommitted <- nextCommitted;
-        resetBranchErr(ctxCell, nextCommitted);
-        acc <- nextAcc
-      },
-      None -> {
-        settled <- true;
-        curRestore(s, snap);
-        resetBranchErr(ctxCell, @savedCommitted);
-        going <- false
-      },
-      effect ParseAbort.abort(err) -> {
-        settled <- true;
-        if (ctxIsCommitted (ctxCell)) {
-          ParseAbort.abort(ensureErrRecorded(ctxCell, err))
-        } else {
+): a / { Parse s | e } =
+  for (savedCommitted = initCommitted, acc = initAcc) {
+    let stepRes = {
+      let snap = curSave(s);
+      resetBranchErr(ctxCell, false);
+      let settled = cell false;
+      defer {
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
+      };
+      match postfixStep(acc) {
+        Some(nextAcc) -> {
+          settled <- true;
+          let nextCommitted = savedCommitted || ctxIsCommitted(ctxCell);
+          resetBranchErr(ctxCell, nextCommitted);
+          Some((nextCommitted, nextAcc))
+        },
+        None -> {
+          settled <- true;
           curRestore(s, snap);
-          swallowBranchFail(ctxCell, err, @savedCommitted);
-          going <- false
-        }
-      },
+          resetBranchErr(ctxCell, savedCommitted);
+          None
+        },
+        effect ParseAbort.abort(err) -> {
+          settled <- true;
+          if (ctxIsCommitted (ctxCell)) {
+            ParseAbort.abort(ensureErrRecorded(ctxCell, err))
+          } else {
+            curRestore(s, snap);
+            swallowBranchFail(ctxCell, err, savedCommitted);
+            None
+          }
+        },
+      }
+    };
+    match stepRes {
+      Some((nextCommitted, nextAcc)) -> continue(nextCommitted, nextAcc),
+      None -> acc,
     }
-  };
-  @acc
-}
+  }
 
 def (Cursor s snap) => prattInfixDirectLoop(
   s: s,
@@ -1790,18 +1788,15 @@ def (Cursor s snap) => prattInfixDirectLoop(
   combine: (a, op, a) -> a / e,
   initCommitted: Bool,
   initLhs: a
-): a / { Parse s | e } = {
-  let savedCommitted = cell initCommitted;
-  let lhs = cell initLhs;
-  let going = cell true;
-  while (@going) {
+): a / { Parse s | e } =
+  for (savedCommitted = initCommitted, lhs = initLhs) {
     let snap = curSave(s);
     let savedCtx = @ctxCell;
     let infoOpt = {
       resetBranchErr(ctxCell, false);
       let settled = cell false;
       defer {
-        if (!@settled && @savedCommitted) ctxSetCommitted(ctxCell, true)
+        if (!@settled && savedCommitted) ctxSetCommitted(ctxCell, true)
       };
       match infixOp() {
         info -> { settled <- true; Some(info) },
@@ -1811,22 +1806,22 @@ def (Cursor s snap) => prattInfixDirectLoop(
             ParseAbort.abort(ensureErrRecorded(ctxCell, err))
           } else {
             curRestore(s, snap);
-            swallowBranchFail(ctxCell, err, @savedCommitted);
+            swallowBranchFail(ctxCell, err, savedCommitted);
             None
           }
         },
       }
     };
     match infoOpt {
-      None -> going <- false,
+      None -> lhs,
       Some(info) -> {
         if (info.prec < minPrec) {
           curRestore(s, snap);
           restoreSavedCtxClean(ctxCell, savedCtx);
-          ctxSetCommitted(ctxCell, @savedCommitted);
-          going <- false
+          ctxSetCommitted(ctxCell, savedCommitted);
+          lhs
         } else {
-          let opCommitted = @savedCommitted || ctxIsCommitted(ctxCell);
+          let opCommitted = savedCommitted || ctxIsCommitted(ctxCell);
           let nextMin = if (info.rightAssoc) info.prec else info.prec + 1;
           let rhs0 = {
             resetBranchErr(ctxCell, false);
@@ -1866,15 +1861,12 @@ def (Cursor s snap) => prattInfixDirectLoop(
             },
           };
           let nextCommitted = rhsPostCommitted || ctxIsCommitted(ctxCell);
-          savedCommitted <- nextCommitted;
           resetBranchErr(ctxCell, nextCommitted);
-          lhs <- combine(@lhs, info.op, rhs)
+          continue(nextCommitted, combine(lhs, info.op, rhs))
         }
       },
     }
-  };
-  @lhs
-}
+  }
 
 /// Direct-style dynamic Pratt expression parser starting at `minPrec` (for unary prefix operators).
 pub def (Cursor s snap) => prattPrec(
@@ -1955,30 +1947,33 @@ pub def (Cursor s snap) => recover(
         let _ = ensureErrRecorded(ctxCell, err);
         let diag = finishErrorFor(s);
         ctxRecordRecoveredError (ctxCell, diag);
-        let syncing = cell true;
-        while (@syncing && !curAtEnd (s)) {
-          let snap = curSave(s);
-          let savedCtx = @ctxCell;
-          ctxSetCommitted(ctxCell, false);
-          let settled = cell false;
-          defer {
-            if (!@settled) restoreSavedCtxClean(ctxCell, savedCtx)
-          };
-          let synced = match syncUntil() {
-            _ -> {
-              settled <- true;
-              restoreSavedCtxClean(ctxCell, savedCtx);
-              true
-            },
-            effect ParseAbort.abort(_) -> {
-              settled <- true;
-              curRestore (s, snap);
-              restoreSavedCtxClean (ctxCell, savedCtx);
-              curAdvanceOne (s);
-              false
-            },
-          };
-          if (synced) syncing <- false
+        for () {
+          if (!curAtEnd(s)) {
+            let synced = {
+              let snap = curSave(s);
+              let savedCtx = @ctxCell;
+              ctxSetCommitted(ctxCell, false);
+              let settled = cell false;
+              defer {
+                if (!@settled) restoreSavedCtxClean(ctxCell, savedCtx)
+              };
+              match syncUntil() {
+                _ -> {
+                  settled <- true;
+                  restoreSavedCtxClean(ctxCell, savedCtx);
+                  true
+                },
+                effect ParseAbort.abort(_) -> {
+                  settled <- true;
+                  curRestore (s, snap);
+                  restoreSavedCtxClean (ctxCell, savedCtx);
+                  curAdvanceOne (s);
+                  false
+                },
+              }
+            };
+            if (synced) () else continue()
+          } else ()
         };
         if (!curMoved (s, entrySnap) && !curAtEnd (s)) {
           curAdvanceOne(s)

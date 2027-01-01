@@ -57,20 +57,13 @@ instance Cursor CustomSpecInput (Int, Bool) {
   def curDescribeAt(c: CustomSpecInput, off: Int): (Int, String, String, String) = curDescribeAt(c.inner, off)
 }
 
-def listLenIter(xs: List a): Int = {
-  let cur = cellNew(xs);
-  let n = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, Cons(_, _) -> true }) {
-    match cellGet(cur) {
-      Nil -> (),
-      Cons(_, rest) -> {
-        cellSet(n, cellGet(n) + 1);
-        cellSet(cur, rest)
-      },
+def listLenIter(xs: List a): Int =
+  for (cur = xs, n = 0) {
+    match cur {
+      Nil -> n,
+      Cons(_, rest) -> continue(rest, n + 1),
     }
-  };
-  cellGet(n)
-}
+  }
 
 def assertEqStr(name: String, expected: String, actual: String): Void =
   if (expected == actual) ()
@@ -104,12 +97,12 @@ def renderSExpr(e: SExpr): String = match e {
   SList(xs) -> {
     let buf = bytesNew();
     bytesPushStr(buf, "(");
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(xs)) {
-      let idx = cellGet(i);
-      if (idx > 0) bytesPushStr(buf, " ") else ();
-      bytesPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
-      cellSet(i, idx + 1)
+    for (idx = 0) {
+      if (idx < vecLen(xs)) {
+        if (idx > 0) bytesPushStr(buf, " ") else ();
+        bytesPushStr(buf, renderSExpr(vecGetOr(xs, idx, SAtom("?"))));
+        continue(idx + 1)
+      } else ()
     };
     bytesPushStr(buf, ")");
     bytesToString(buf)
@@ -355,12 +348,12 @@ def renderType(ty: MiniType): String = match ty {
       let buf = bytesNew();
       bytesPushStr(buf, name);
       bytesPushStr(buf, "<");
-      let i = cellNew(0);
-      while (cellGet(i) < vecLen(args)) {
-        let idx = cellGet(i);
-        if (idx > 0) bytesPushStr(buf, ",") else ();
-        bytesPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
-        cellSet(i, idx + 1)
+      for (idx = 0) {
+        if (idx < vecLen(args)) {
+          if (idx > 0) bytesPushStr(buf, ",") else ();
+          bytesPushStr(buf, renderType(vecGetOr(args, idx, TyApp("?", args))));
+          continue(idx + 1)
+        } else ()
       };
       bytesPushStr(buf, ">");
       bytesToString(buf)
@@ -374,12 +367,12 @@ def renderExpr(e: MiniExpr): String = match e {
     let buf = bytesNew();
     bytesPushStr(buf, renderType(ty));
     bytesPushStr(buf, "(");
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(args)) {
-      let idx = cellGet(i);
-      if (idx > 0) bytesPushStr(buf, ",") else ();
-      bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
-      cellSet(i, idx + 1)
+    for (idx = 0) {
+      if (idx < vecLen(args)) {
+        if (idx > 0) bytesPushStr(buf, ",") else ();
+        bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+        continue(idx + 1)
+      } else ()
     };
     bytesPushStr(buf, ")");
     bytesToString(buf)
@@ -391,12 +384,12 @@ def renderExpr(e: MiniExpr): String = match e {
     let buf = bytesNew();
     bytesPushStr(buf, "call(");
     bytesPushStr(buf, renderExpr(fn));
-    let i = cellNew(0);
-    while (cellGet(i) < vecLen(args)) {
-      let idx = cellGet(i);
-      bytesPushStr(buf, ",");
-      bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
-      cellSet(i, idx + 1)
+    for (idx = 0) {
+      if (idx < vecLen(args)) {
+        bytesPushStr(buf, ",");
+        bytesPushStr(buf, renderExpr(vecGetOr(args, idx, ExInt(spanNew(0, 0), 0))));
+        continue(idx + 1)
+      } else ()
     };
     bytesPushStr(buf, ")");
     bytesToString(buf)
@@ -859,9 +852,8 @@ def main(): Void = {
     "9007199254740991", "9007199254740991.0", "9007199254740992.0", "90071992547410000.0",
     "0.1234567890123456789012345", "1.7976931348623157e308", "5e-324"
   ];
-  let checkFloats = cellNew(floatCases);
-  while (match cellGet(checkFloats) { Nil -> false, _ -> true }) {
-    match cellGet(checkFloats) {
+  for (xs = floatCases) {
+    match xs {
       Cons(raw, rest) -> {
         let gotBits = match parse(floatLit, raw) {
           Ok(f) -> i64ToStr(floatToBits64(f)),
@@ -872,7 +864,7 @@ def main(): Void = {
           Err(e) -> "ERR:" + e,
         };
         assertEqStr("floatLit_bits[" + raw + "]", expBits, gotBits);
-        cellSet(checkFloats, rest)
+        continue(rest)
       },
       Nil -> (),
     }
@@ -1259,11 +1251,12 @@ def main(): Void = {
   let _ = bumpTok(loopCur);
   pushToken(loopCur, TokEntry { kind: "before", span: spanNew(0, 1), hadNewline: false });
   let loopSaved = curSave(loopCur);
-  let loopI = cellNew(0);
-  while (cellGet(loopI) < 2047) {
-    let _ = bumpTok(loopCur);
-    pushToken(loopCur, TokEntry { kind: "after", span: spanNew(0, 1), hadNewline: false });
-    cellSet(loopI, cellGet(loopI) + 1)
+  for (loopI = 0) {
+    if (loopI < 2047) {
+      let _ = bumpTok(loopCur);
+      pushToken(loopCur, TokEntry { kind: "after", span: spanNew(0, 1), hadNewline: false });
+      continue(loopI + 1)
+    } else ()
   };
   assertEqStr("snap_2047_no_wrap", "true:true", (if (atTok(loopCur, "after")) "true" else "false") + ":" + (if (curMoved(loopCur, loopSaved)) "true" else "false"));
 
@@ -1327,11 +1320,12 @@ def main(): Void = {
   let heldSpanFirst = newByteCursor("word", "first", 1);
   let _: Result Int ParseFail = failSpan(heldSpanFirst, spanNew(0, 4), "word", "");
   let heldSpanBefore = (finishErrorFor(heldSpanFirst)).endOffset;
-  let hsIdx = cellNew(0);
-  while (cellGet(hsIdx) < 1024) {
-    let other = newByteCursor("word", "other", 2);
-    let _: Result Int ParseFail = failSpan(other, spanNew(0, 4), "word", "");
-    cellSet(hsIdx, cellGet(hsIdx) + 1)
+  for (hsIdx = 0) {
+    if (hsIdx < 1024) {
+      let other = newByteCursor("word", "other", 2);
+      let _: Result Int ParseFail = failSpan(other, spanNew(0, 4), "word", "");
+      continue(hsIdx + 1)
+    } else ()
   };
   let heldSpanAfter = (finishErrorFor(heldSpanFirst)).endOffset;
   assertEqStr("held_span_no_eviction", "4:4", intToStr(heldSpanBefore) + ":" + intToStr(heldSpanAfter));
@@ -1339,11 +1333,12 @@ def main(): Void = {
   let emptyToks: ImmArray (TokEntry String) = arrayFreeze(arrayNew(0, nonUniqRoot));
   let heldEofCur = newTokCursorEof("", emptyToks, 23, "keep", 1, (x: String) -> x);
   let heldLazyCur = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "keep", 1, (x: String) -> x);
-  let htIdx = cellNew(0);
-  while (cellGet(htIdx) < 8500) {
-    let _ = newTokCursorEof("", emptyToks, 23, "other", 2, (x: String) -> x);
-    let _ = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "other", 2, (x: String) -> x);
-    cellSet(htIdx, cellGet(htIdx) + 1)
+  for (htIdx = 0) {
+    if (htIdx < 8500) {
+      let _ = newTokCursorEof("", emptyToks, 23, "other", 2, (x: String) -> x);
+      let _ = newTokCursorLazy("", 0, 23, (i: Int) -> TokEntry { kind: "t", span: spanNew(i, i + 1), hadNewline: false }, "other", 2, (x: String) -> x);
+      continue(htIdx + 1)
+    } else ()
   };
   assertEqStr("held_eof_and_lazy_no_eviction", "23:23", intToStr(curOffset(heldEofCur)) + ":" + intToStr(curOffset(heldLazyCur)));
 
@@ -1410,10 +1405,11 @@ def main(): Void = {
       "identifier"
     }
   );
-  let dk = cellNew(0);
-  while (cellGet(dk) < 512) {
-    pushToken(deepCur, dsWord("p"));
-    cellSet(dk, cellGet(dk) + 1)
+  for (dk = 0) {
+    if (dk < 512) {
+      pushToken(deepCur, dsWord("p"));
+      continue(dk + 1)
+    } else ()
   };
   let deepSnap = curSave(deepCur);
   curRestore(deepCur, deepSnap);
@@ -1620,10 +1616,11 @@ def runContractBoundaryChecks(): Void = {
 
 def repeatByteStr(b: Int, n: Int): String = {
   let buf = bytesNew();
-  let k = cellNew(0);
-  while (cellGet(k) < n) {
-    bytesPushByte(buf, b);
-    cellSet(k, cellGet(k) + 1)
+  for (k = 0) {
+    if (k < n) {
+      bytesPushByte(buf, b);
+      continue(k + 1)
+    } else ()
   };
   bytesToString(buf)
 }
@@ -1652,10 +1649,11 @@ def runLargeDevRegressionChecks(): Void = {
   // 2000 lines * 51 bytes = 102000 bytes before error at line 2001, col 1
   let line51 = repeatByteStr(120, 50) + "\n";
   let linesBuf = bytesNew();
-  let ln = cellNew(0);
-  while (cellGet(ln) < 2000) {
-    bytesPushStr(linesBuf, line51);
-    cellSet(ln, cellGet(ln) + 1)
+  for (ln = 0) {
+    if (ln < 2000) {
+      bytesPushStr(linesBuf, line51);
+      continue(ln + 1)
+    } else ()
   };
   bytesPushByte(linesBuf, 33);
   let errDoc100k = bytesToString(linesBuf);

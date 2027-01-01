@@ -48,12 +48,12 @@ def renderDSExpr(e: DSExpr): String = match e {
   DSList(xs) -> {
     let buf = bytesNew();
     bytesPushStr(buf, "(");
-    let i = cell 0;
-    while (@i < vecLen(xs)) {
-      let idx = @i;
-      if (idx > 0) bytesPushStr(buf, " ");
-      bytesPushStr(buf, renderDSExpr(vecGetOr(xs, idx, DSAtom("?"))));
-      i <- idx + 1
+    for (idx = 0) {
+      if (idx < vecLen(xs)) {
+        if (idx > 0) bytesPushStr(buf, " ");
+        bytesPushStr(buf, renderDSExpr(vecGetOr(xs, idx, DSAtom("?"))));
+        continue(idx + 1)
+      } else ()
     };
     bytesPushStr(buf, ")");
     bytesToString(buf)
@@ -109,21 +109,21 @@ def parseDJsonVal(): Value / ByteParse = {
       p.eatSymbol("}");
       VObj(Nil)
     } else {
-      let acc: Cell (List (String, Value)) = cell Nil;
-      let going = cell true;
-      while (@going) {
-        let k = p.lex(() -> p.quotedString());
-        p.expectSymbol(":", "expected ':' after JSON key");
-        let v = parseDJsonVal();
-        acc <- Cons((k, v), @acc);
-        if (p.peek() == 44) {
-          p.eatSymbol(",")
-        } else {
-          p.expectSymbol("}", "expected ',' or '}' in JSON object");
-          going <- false
-        }
-      };
-      VObj(listRev(@acc))
+      let acc =
+        for (acc: List (String, Value) = Nil) {
+          let k = p.lex(() -> p.quotedString());
+          p.expectSymbol(":", "expected ':' after JSON key");
+          let v = parseDJsonVal();
+          let nextAcc = Cons((k, v), acc);
+          if (p.peek() == 44) {
+            p.eatSymbol(",");
+            continue(nextAcc)
+          } else {
+            p.expectSymbol("}", "expected ',' or '}' in JSON object");
+            nextAcc
+          }
+        };
+      VObj(listRev(acc))
     }
   } else if (b == 91) {
     p.eatSymbol("[");
@@ -132,18 +132,18 @@ def parseDJsonVal(): Value / ByteParse = {
       p.eatSymbol("]");
       VArr(Nil)
     } else {
-      let acc: Cell (List Value) = cell Nil;
-      let going = cell true;
-      while (@going) {
-        acc <- Cons(parseDJsonVal(), @acc);
-        if (p.peek() == 44) {
-          p.eatSymbol(",")
-        } else {
-          p.expectSymbol("]", "expected ',' or ']' in JSON array");
-          going <- false
-        }
-      };
-      VArr(listRev(@acc))
+      let acc =
+        for (acc: List Value = Nil) {
+          let nextAcc = Cons(parseDJsonVal(), acc);
+          if (p.peek() == 44) {
+            p.eatSymbol(",");
+            continue(nextAcc)
+          } else {
+            p.expectSymbol("]", "expected ',' or ']' in JSON array");
+            nextAcc
+          }
+        };
+      VArr(listRev(acc))
     }
   } else if (b == 34) {
     VStr(p.lex(() -> p.quotedString()))
@@ -267,12 +267,12 @@ def parseDType(): String / TokParse DTok = {
     let buf = bytesNew();
     bytesPushStr(buf, name);
     bytesPushStr(buf, "<");
-    let i = cell 0;
-    while (@i < vecLen(args)) {
-      let idx = @i;
-      if (idx > 0) bytesPushStr(buf, ",");
-      bytesPushStr(buf, vecGetOr(args, idx, "?"));
-      i <- idx + 1
+    for (idx = 0) {
+      if (idx < vecLen(args)) {
+        if (idx > 0) bytesPushStr(buf, ",");
+        bytesPushStr(buf, vecGetOr(args, idx, "?"));
+        continue(idx + 1)
+      } else ()
     };
     bytesPushStr(buf, ">");
     bytesToString(buf)
@@ -294,16 +294,16 @@ def parseDDecl(): String / TokParse DTok = {
 
 def parseTaggedItems(): Int / { ByteParse, State Int, Emit String, Fail String } = {
   p.skipSpaces();
-  let count = cell 0;
-  while (!p.atEnd()) {
-    let w = p.lex(() -> p.ident());
-    if (w == "FORBIDDEN") Fail.fail("forbidden keyword encountered");
-    Emit.emit(w);
-    State.put(State.get() + strLen(w));
-    count <- @count + 1;
-    if (p.peek() == 44) p.eatSymbol(",")
-  };
-  @count
+  for (count = 0) {
+    if (!p.atEnd()) {
+      let w = p.lex(() -> p.ident());
+      if (w == "FORBIDDEN") Fail.fail("forbidden keyword encountered");
+      Emit.emit(w);
+      State.put(State.get() + strLen(w));
+      if (p.peek() == 44) p.eatSymbol(",");
+      continue(count + 1)
+    } else count
+  }
 }
 
 def main(): Void = {
@@ -437,13 +437,12 @@ def main(): Void = {
   assertEqStr("sepEndByUntil_and_foldSepBy", "3:100", match runParse("[10, 20, 70,]", () -> {
     p.eatSymbol("[");
     let (xs, _) = p.sepEndByUntilVec(() -> p.lex(() -> p.uint()), () -> p.eatSymbol(","), () -> p.eatSymbol("]"));
-    let sum = cell 0;
-    let i = cell 0;
-    while (@i < vecLen(xs)) {
-      sum <- @sum + vecGetOr(xs, @i, 0);
-      i <- @i + 1
-    };
-    intToStr(vecLen(xs)) + ":" + intToStr(@sum)
+    let sum =
+      for (i = 0, acc = 0) {
+        if (i < vecLen(xs)) continue(i + 1, acc + vecGetOr(xs, i, 0))
+        else acc
+      };
+    intToStr(vecLen(xs)) + ":" + intToStr(sum)
   }) {
     Ok(s) -> s,
     Err(e) -> formatParseError(e),
