@@ -33,51 +33,42 @@ def indexJsonStructuralsWithSet(src: String, structSet: SimdByteSet, outOffsets:
     let low32Mask: Int64 = (intToI64(65535) << 16) | intToI64(65535);
     let even33: Int64 = (intToI64(1) << 32) | (intToI64(0x5555) << 16) | intToI64(0x5555);
     let odd32: Int64 = (intToI64(0xAAAA) << 16) | intToI64(0xAAAA);
-    let off = cellNew(0);
-    let cnt = cellNew(0);
-    let esc = cellNew(intToI64(0));
-    let inQ = cellNew(0);
-    while (cellGet(off) + 32 <= len) {
-      let curOff = cellGet(off);
-      let escCarry = cellGet(esc);
-      let inQuoteMask = cellGet(inQ);
-      let v32: U8x32 = simdLoadStr(src, curOff);
-      let bsMask32 = bitmask(v32 ==~ '\\');
-      let escaped32 = cellNew(0);
-      let nextEscCarry = cellNew(intToI64(0));
-      if ((bsMask32 | i64ToInt(escCarry)) != 0) {
-        let bsRaw = intToI64(bsMask32) & low32Mask;
-        let b = bsRaw & (~escCarry);
-        let pot = b & (~(b << 1));
-        let evenSeries = ((b + (pot & even33)) ^ b) & odd32;
-        let oddSeries = ((b + (pot & odd32)) ^ b) & even33;
-        let escAndTerm = evenSeries | oddSeries | escCarry;
-        cellSet(escaped32, i64ToInt(escAndTerm & low32Mask));
-        cellSet(nextEscCarry, (escAndTerm >>> 32) & intToI64(1))
-      } else ();
-      let quoteBits = bitmask(v32 ==~ '"') & (~cellGet(escaped32));
-      let quoteRegion = prefixXor(quoteBits) ^ inQuoteMask;
-      let nextInQuote = quoteRegion >> 31;
-      let structBits = cellNew(bitmask(matchByteSet32(structSet, v32)) & (~quoteRegion));
-      while (cellGet(structBits) != 0 && cellGet(cnt) < cap) {
-        let sb = cellGet(structBits);
-        let c = cellGet(cnt);
-        arraySet(outOffsets, c, curOff + trailingZeros(sb));
-        cellSet(structBits, sb & (sb - 1));
-        cellSet(cnt, c + 1)
+    let (doneOff, doneCnt, doneEsc, doneInQ) =
+      for (curOff = 0, cnt = 0, escCarry = intToI64(0), inQuoteMask = 0) {
+        if (curOff + 32 <= len) {
+          let v32: U8x32 = simdLoadStr(src, curOff);
+          let bsMask32 = bitmask(v32 ==~ '\\');
+          let (escaped32, nextEscCarry) =
+            if ((bsMask32 | i64ToInt(escCarry)) != 0) {
+              let bsRaw = intToI64(bsMask32) & low32Mask;
+              let b = bsRaw & (~escCarry);
+              let pot = b & (~(b << 1));
+              let evenSeries = ((b + (pot & even33)) ^ b) & odd32;
+              let oddSeries = ((b + (pot & odd32)) ^ b) & even33;
+              let escAndTerm = evenSeries | oddSeries | escCarry;
+              (i64ToInt(escAndTerm & low32Mask), (escAndTerm >>> 32) & intToI64(1))
+            } else (0, intToI64(0));
+          let quoteBits = bitmask(v32 ==~ '"') & (~escaped32);
+          let quoteRegion = prefixXor(quoteBits) ^ inQuoteMask;
+          let nextInQuote = quoteRegion >> 31;
+          let initStructBits = bitmask(matchByteSet32(structSet, v32)) & (~quoteRegion);
+          let nextCnt =
+            for (sb = initStructBits, c = cnt) {
+              if (sb != 0 && c < cap) {
+                arraySet(outOffsets, c, curOff + trailingZeros(sb));
+                continue(sb & (sb - 1), c + 1)
+              } else c
+            };
+          continue(curOff + 32, nextCnt, nextEscCarry, nextInQuote)
+        } else {
+          (curOff, cnt, escCarry, inQuoteMask)
+        }
       };
-      cellSet(esc, cellGet(nextEscCarry));
-      cellSet(inQ, nextInQuote);
-      cellSet(off, curOff + 32)
-    };
-    let doneOff = cellGet(off);
-    let doneCnt = cellGet(cnt);
     if (doneOff >= len) doneCnt
     else {
       let rem = len - doneOff;
       let tail32: U8x32 = simdLoadStrTail(src, doneOff, rem);
       let validMask = (1 << rem) - 1;
-      let doneEsc = cellGet(esc);
       let bsRaw = intToI64(bitmask(tail32 ==~ '\\')) & low32Mask;
       let b = bsRaw & (~doneEsc);
       let pot = b & (~(b << 1));
@@ -86,17 +77,14 @@ def indexJsonStructuralsWithSet(src: String, structSet: SimdByteSet, outOffsets:
       let escAndTerm = evenSeries | oddSeries | doneEsc;
       let escaped32 = i64ToInt(escAndTerm & low32Mask);
       let quoteBits = bitmask(tail32 ==~ '"') & (~escaped32) & validMask;
-      let quoteRegion = prefixXor(quoteBits) ^ cellGet(inQ);
-      let structBits = cellNew(bitmask(matchByteSet32(structSet, tail32)) & (~quoteRegion) & validMask);
-      let outCnt = cellNew(doneCnt);
-      while (cellGet(structBits) != 0 && cellGet(outCnt) < cap) {
-        let sb = cellGet(structBits);
-        let c = cellGet(outCnt);
-        arraySet(outOffsets, c, doneOff + trailingZeros(sb));
-        cellSet(structBits, sb & (sb - 1));
-        cellSet(outCnt, c + 1)
-      };
-      cellGet(outCnt)
+      let quoteRegion = prefixXor(quoteBits) ^ doneInQ;
+      let initStructBits = bitmask(matchByteSet32(structSet, tail32)) & (~quoteRegion) & validMask;
+      for (sb = initStructBits, c = doneCnt) {
+        if (sb != 0 && c < cap) {
+          arraySet(outOffsets, c, doneOff + trailingZeros(sb));
+          continue(sb & (sb - 1), c + 1)
+        } else c
+      }
     }
   }
 }
@@ -245,22 +233,22 @@ def parseJsonValDirect(): Value / ByteParse = {
       p.eatSymbol("}");
       VObj(Nil)
     } else {
-      let acc: Cell (List (String, Value)) = cell Nil;
-      let going = cell true;
-      while (@going) {
-        let k = p.quotedString();
-        p.skipSpaces();
-        p.eatSymbol(":");
-        let v = parseJsonValDirect();
-        acc <- Cons((k, v), @acc);
-        if (p.peek() == 44) {
-          p.eatSymbol(",")
-        } else {
-          p.eatSymbol("}");
-          going <- false
-        }
-      };
-      VObj(listRev(@acc))
+      let acc =
+        for (acc: List (String, Value) = Nil) {
+          let k = p.quotedString();
+          p.skipSpaces();
+          p.eatSymbol(":");
+          let v = parseJsonValDirect();
+          let nextAcc = Cons((k, v), acc);
+          if (p.peek() == 44) {
+            p.eatSymbol(",");
+            continue(nextAcc)
+          } else {
+            p.eatSymbol("}");
+            nextAcc
+          }
+        };
+      VObj(listRev(acc))
     }
   } else if (b == 91) {
     p.eatSymbol("[");
@@ -268,18 +256,18 @@ def parseJsonValDirect(): Value / ByteParse = {
       p.eatSymbol("]");
       VArr(Nil)
     } else {
-      let acc: Cell (List Value) = cell Nil;
-      let going = cell true;
-      while (@going) {
-        acc <- Cons(parseJsonValDirect(), @acc);
-        if (p.peek() == 44) {
-          p.eatSymbol(",")
-        } else {
-          p.eatSymbol("]");
-          going <- false
-        }
-      };
-      VArr(listRev(@acc))
+      let acc =
+        for (acc: List Value = Nil) {
+          let nextAcc = Cons(parseJsonValDirect(), acc);
+          if (p.peek() == 44) {
+            p.eatSymbol(",");
+            continue(nextAcc)
+          } else {
+            p.eatSymbol("]");
+            nextAcc
+          }
+        };
+      VArr(listRev(acc))
     }
   } else if (b == 34) {
     let s = p.quotedString();
@@ -308,17 +296,16 @@ def parseJsonStrArrayDirect(): Vec String / ByteParse = {
     p.eatByte(93, "']'");
     out
   } else {
-    let going = cell true;
-    while (@going) {
+    for () {
       vecPush(out, p.quotedString());
       if (p.peek() == 44) {
-        p.eatByte(44, "','")
+        p.eatByte(44, "','");
+        continue()
       } else {
         p.eatByte(93, "']'");
-        going <- false
+        out
       }
-    };
-    out
+    }
   }
 }
 
@@ -329,17 +316,16 @@ def parseJsonFloatArrayDirect(): Vec Float / ByteParse = {
     p.eatByte(93, "']'");
     out
   } else {
-    let going = cell true;
-    while (@going) {
+    for () {
       vecPush(out, p.floatLit());
       if (p.peek() == 44) {
-        p.eatByte(44, "','")
+        p.eatByte(44, "','");
+        continue()
       } else {
         p.eatByte(93, "']'");
-        going <- false
+        out
       }
-    };
-    out
+    }
   }
 }
 
@@ -355,41 +341,29 @@ def parseExprAtomDirect(): Int / ByteParse =
     n
   }
 
-def parseExprTermDirect(): Int / ByteParse = {
-  let acc = cell parseExprAtomDirect();
-  let going = cell true;
-  while (@going) {
+def parseExprTermDirect(): Int / ByteParse =
+  for (acc = parseExprAtomDirect()) {
     let b = p.peek();
     if (b == 42) {
       p.eatSymbol("*");
-      acc <- @acc * parseExprAtomDirect()
+      continue(acc * parseExprAtomDirect())
     } else if (b == 47) {
       p.eatSymbol("/");
-      acc <- @acc / parseExprAtomDirect()
-    } else {
-      going <- false
-    }
-  };
-  @acc
-}
+      continue(acc / parseExprAtomDirect())
+    } else acc
+  }
 
-def parseExprDirect(): Int / ByteParse = {
-  let acc = cell parseExprTermDirect();
-  let going = cell true;
-  while (@going) {
+def parseExprDirect(): Int / ByteParse =
+  for (acc = parseExprTermDirect()) {
     let b = p.peek();
     if (b == 43) {
       p.eatSymbol("+");
-      acc <- @acc + parseExprTermDirect()
+      continue(acc + parseExprTermDirect())
     } else if (b == 45) {
       p.eatSymbol("-");
-      acc <- @acc - parseExprTermDirect()
-    } else {
-      going <- false
-    }
-  };
-  @acc
-}
+      continue(acc - parseExprTermDirect())
+    } else acc
+  }
 
 data BenchSExpr {
   BSAtom(String),
@@ -413,8 +387,11 @@ def parseSExprDirect(): BenchSExpr / ByteParse =
   if (p.peek() == 40) {
     p.eatSymbol("(");
     let out: Vec BenchSExpr = vecNew();
-    while (p.peek() != 41) {
-      vecPush(out, parseSExprDirect())
+    for () {
+      if (p.peek() != 41) {
+        vecPush(out, parseSExprDirect());
+        continue()
+      } else ()
     };
     p.eatSymbol(")");
     BSList(out)
@@ -427,13 +404,13 @@ def parseSExprDirect(): BenchSExpr / ByteParse =
 def makeSExprPayload(n: Int): String = {
   let buf = bytesNew();
   bytesPushStr(buf, "(module");
-  let i = cell 0;
-  while (@i < n) {
-    let idx = @i;
-    bytesPushStr(buf, " (def fn_");
-    bytesPushStr(buf, intToStr(idx));
-    bytesPushStr(buf, " (x y z) (add (mul x y) (sub z x)))");
-    i <- idx + 1
+  for (idx = 0) {
+    if (idx < n) {
+      bytesPushStr(buf, " (def fn_");
+      bytesPushStr(buf, intToStr(idx));
+      bytesPushStr(buf, " (x y z) (add (mul x y) (sub z x)))");
+      continue(idx + 1)
+    } else ()
   };
   bytesPushStr(buf, ")");
   bytesToString(buf)
@@ -442,20 +419,20 @@ def makeSExprPayload(n: Int): String = {
 def makeJsonPayload(n: Int): String = {
   let buf = bytesNew();
   bytesPushStr(buf, "{\"users\":[");
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    if (idx > 0) bytesPushStr(buf, ",") else ();
-    bytesPushStr(buf, "{\"id\":");
-    bytesPushStr(buf, intToStr(idx));
-    bytesPushStr(buf, ",\"name\":\"user_");
-    bytesPushStr(buf, intToStr(idx));
-    bytesPushStr(buf, "\",\"active\":");
-    bytesPushStr(buf, if (idx % 2 == 0) "true" else "false");
-    bytesPushStr(buf, ",\"score\":");
-    bytesPushStr(buf, intToStr(idx * 17 + 3));
-    bytesPushStr(buf, ".5,\"tags\":[\"alpha\",\"beta\",\"gamma\"]}");
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < n) {
+      if (idx > 0) bytesPushStr(buf, ",") else ();
+      bytesPushStr(buf, "{\"id\":");
+      bytesPushStr(buf, intToStr(idx));
+      bytesPushStr(buf, ",\"name\":\"user_");
+      bytesPushStr(buf, intToStr(idx));
+      bytesPushStr(buf, "\",\"active\":");
+      bytesPushStr(buf, if (idx % 2 == 0) "true" else "false");
+      bytesPushStr(buf, ",\"score\":");
+      bytesPushStr(buf, intToStr(idx * 17 + 3));
+      bytesPushStr(buf, ".5,\"tags\":[\"alpha\",\"beta\",\"gamma\"]}");
+      continue(idx + 1)
+    } else ()
   };
   bytesPushStr(buf, "],\"count\":");
   bytesPushStr(buf, intToStr(n));
@@ -466,14 +443,14 @@ def makeJsonPayload(n: Int): String = {
 def makeStrArray(n: Int): String = {
   let buf = bytesNew();
   bytesPushStr(buf, "[");
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    if (idx > 0) bytesPushStr(buf, ",") else ();
-    bytesPushStr(buf, "\"item_");
-    bytesPushStr(buf, intToStr(idx));
-    bytesPushStr(buf, "\"");
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < n) {
+      if (idx > 0) bytesPushStr(buf, ",") else ();
+      bytesPushStr(buf, "\"item_");
+      bytesPushStr(buf, intToStr(idx));
+      bytesPushStr(buf, "\"");
+      continue(idx + 1)
+    } else ()
   };
   bytesPushStr(buf, "]");
   bytesToString(buf)
@@ -482,14 +459,14 @@ def makeStrArray(n: Int): String = {
 def makeFloatArray(n: Int): String = {
   let buf = bytesNew();
   bytesPushStr(buf, "[");
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    if (idx > 0) bytesPushStr(buf, ",") else ();
-    if (idx % 3 == 0) bytesPushStr(buf, "-") else ();
-    bytesPushStr(buf, intToStr(idx * 17 + 3));
-    bytesPushStr(buf, ".25");
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < n) {
+      if (idx > 0) bytesPushStr(buf, ",") else ();
+      if (idx % 3 == 0) bytesPushStr(buf, "-") else ();
+      bytesPushStr(buf, intToStr(idx * 17 + 3));
+      bytesPushStr(buf, ".25");
+      continue(idx + 1)
+    } else ()
   };
   bytesPushStr(buf, "]");
   bytesToString(buf)
@@ -533,10 +510,11 @@ def main(): Void = {
   });
 
   let tokenBuf = bytesNew();
-  let ti = cellNew(0);
-  while (cellGet(ti) < 2048) {
-    bytesPushStr(tokenBuf, "identifier_token_alpha_01234567");
-    cellSet(ti, cellGet(ti) + 1)
+  for (ti = 0) {
+    if (ti < 2048) {
+      bytesPushStr(tokenBuf, "identifier_token_alpha_01234567");
+      continue(ti + 1)
+    } else ()
   };
   bytesPushStr(tokenBuf, "!");
   let tokenStream64k = bytesToString(tokenBuf);

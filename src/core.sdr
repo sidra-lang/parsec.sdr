@@ -606,20 +606,13 @@ pub verified def describeFoundByte(src: String, len: Int, offset: Int): String =
   }
 }
 
-pub verified def revListIter(xs: List a): List a = {
-  let curCell = cellNew(xs);
-  let accCell: Cell (List a) = cellNew(Nil);
-  while (match cellGet(curCell) { Nil -> false, Cons(_, _) -> true }) {
-    match cellGet(curCell) {
-      Nil -> (),
-      Cons(x, rest) -> {
-        cellSet(curCell, rest);
-        cellSet(accCell, Cons(x, cellGet(accCell)))
-      },
+pub verified def revListIter(xs: List a): List a =
+  for (cur = xs, acc: List a = Nil) {
+    match cur {
+      Nil -> acc,
+      Cons(x, rest) -> continue(rest, Cons(x, acc)),
     }
-  };
-  cellGet(accCell)
-}
+  }
 
 verified def scanNearEndLoop(src: String, len: Int, limit: Int, i: Int): Int
   requires 0 <= i && i <= len && len <= strLen(src)
@@ -627,25 +620,16 @@ verified def scanNearEndLoop(src: String, len: Int, limit: Int, i: Int): Int
 = {
   let effLimit = if (limit < len) limit else len;
   if (i >= effLimit) i
-  else {
-    let posCell = cellNew(i);
-    let resCell = cellNew(effLimit);
-    while (cellGet(posCell) < effLimit)
-      invariant {
-        let p = cellGet(posCell);
-        let r = cellGet(resCell);
-        i <= p && p <= effLimit && i <= r && r <= effLimit
-      }
-      decreases effLimit - cellGet(posCell)
-    {
-      let p = cellGet(posCell);
+  else
+    for (p = i)
+    invariant i <= p && p <= effLimit
+    decreases effLimit - p
+  {
+    if (p >= effLimit) effLimit
+    else {
       let b = strByteAt(src, p);
-      if (b <= 32 || b > 126) {
-        cellSet(resCell, p);
-        cellSet(posCell, effLimit)
-      } else cellSet(posCell, p + 1)
-    };
-    cellGet(resCell)
+      if (b <= 32 || b > 126) p else continue(p + 1)
+    }
   }
 }
 
@@ -673,54 +657,33 @@ verified def findLineStartLoop(src: String, offset: Int, i: Int, line: Int, line
     outLine >= line && 0 <= outStart && outStart <= offset
   }
 = {
-  let posCell = cellNew(i);
-  let lineCell = cellNew(line);
-  let startCell = cellNew(lineStart);
-  while (cellGet(posCell) < offset)
-    invariant {
-      let p = cellGet(posCell);
-      let ln = cellGet(lineCell);
-      let ls = cellGet(startCell);
-      i <= p && p <= offset && ln >= line && 0 <= ls && ls <= p
-    }
-    decreases offset - cellGet(posCell)
+  for (p = i, ln = line, ls = lineStart)
+    invariant i <= p && p <= offset && ln >= line && 0 <= ls && ls <= p
+    decreases offset - p
   {
-    let p = cellGet(posCell);
-    if (strByteAt(src, p) == 10) {
-      let curLine = cellGet(lineCell);
-      let nextLine = if (curLine < 2147483647) curLine + 1 else curLine;
-      cellSet(lineCell, nextLine);
-      cellSet(startCell, p + 1);
-      cellSet(posCell, p + 1)
+    if (p >= offset) (ln, ls)
+    else if (strByteAt(src, p) == 10) {
+      let nextLine = if (ln < 2147483647) ln + 1 else ln;
+      continue(p + 1, nextLine, p + 1)
     } else {
-      cellSet(posCell, p + 1)
+      continue(p + 1, ln, ls)
     }
-  };
-  (cellGet(lineCell), cellGet(startCell))
+  }
 }
 
 verified def findLineEndLoop(src: String, len: Int, i: Int): Int
   requires 0 <= i && i <= len && len <= strLen(src)
   ensures res -> i <= res && res <= len
-= {
-  let posCell = cellNew(i);
-  let resCell = cellNew(len);
-  while (cellGet(posCell) < len)
-    invariant {
-      let p = cellGet(posCell);
-      let r = cellGet(resCell);
-      i <= p && p <= len && i <= r && r <= len
-    }
-    decreases len - cellGet(posCell)
-  {
-    let p = cellGet(posCell);
+=
+  for (p = i)
+  invariant i <= p && p <= len
+  decreases len - p
+{
+  if (p >= len) len
+  else {
     let c = strByteAt(src, p);
-    if (c == 10 || c == 13) {
-      cellSet(resCell, p);
-      cellSet(posCell, len)
-    } else cellSet(posCell, p + 1)
-  };
-  cellGet(resCell)
+    if (c == 10 || c == 13) p else continue(p + 1)
+  }
 }
 
 verified def computeErrorLineInfo(src: String, baseOff: Int): (Int, Int, Int, String, Int)
@@ -1318,72 +1281,54 @@ verified def choiceLoop(
   ctxCell: Cell CursorCtx,
   savedCommitted: Bool,
   idx: Int
-): Result a ParseFail = {
-  let idxCell = cellNew(idx);
-  let resCell: Cell (Option (Result a ParseFail)) = cellNew(None);
-  while (cellGet(idxCell) < n) {
-    let cur = cellGet(idxCell);
-    if (cur >= 0 && cur < immArrayLen(fns)) {
+): Result a ParseFail =
+  for (cur = idx) {
+    if (cur < n && cur >= 0 && cur < immArrayLen(fns)) {
       let p = immArrayGet(fns, cur);
       curRestore(s, snap);
       resetBranchErr(ctxCell, false);
-      let cont = match p(s) {
+      match p(s) {
         Ok(v) -> {
           resetBranchErr(ctxCell, savedCommitted || ctxIsCommitted(ctxCell));
-          cellSet(resCell, Some(Ok(v)));
-          false
+          Ok(v)
         },
         Err(e) -> {
           if (ctxIsCommitted(ctxCell)) {
-            let recorded = ensureErrRecorded(ctxCell, e);
-            cellSet(resCell, Some(Err(recorded)));
-            false
+            Err(ensureErrRecorded(ctxCell, e))
           } else if (cur + 1 < n) {
             swallowBranchFail(ctxCell, e, false);
-            true
+            continue(cur + 1)
           } else {
             let recorded = ensureErrRecorded(ctxCell, e);
             curRestore(s, snap);
             ctxSetCommitted(ctxCell, savedCommitted);
-            cellSet(resCell, Some(Err(recorded)));
-            false
+            Err(recorded)
           }
         },
-      };
-      if (cont) cellSet(idxCell, cur + 1) else cellSet(idxCell, n)
+      }
     } else {
-      cellSet(idxCell, n)
+      ctxFailAt(ctxCell, 0, "one of alternatives", "")
     }
-  };
-  match cellGet(resCell) {
-    Some(r) -> r,
-    None -> ctxFailAt(ctxCell, 0, "one of alternatives", ""),
   }
-}
 
 verified def fillChoiceArr(ps: List (Parser s a), arr: MutArray (Parser s a), idx: Int): Void
   requires 0 <= idx
 = {
   let arrLen = arrayLen(arr);
   if (idx < arrLen) {
-    let xsCell = cellNew(ps);
-    let idxCell = cellNew(idx);
-    while (cellGet(idxCell) < arrLen)
-      invariant {
-        let cur = cellGet(idxCell);
-        0 <= cur && cur <= arrLen
-      }
-      decreases arrLen - cellGet(idxCell)
+    for (cur = idx, xs = ps)
+      invariant 0 <= cur && cur <= arrLen
+      decreases arrLen - cur
     {
-      let cur = cellGet(idxCell);
-      match cellGet(xsCell) {
-        Nil -> (),
-        Cons(p, rest) -> {
-          arraySet(arr, cur, p);
-          cellSet(xsCell, rest)
-        },
-      };
-      cellSet(idxCell, cur + 1)
+      if (cur < arrLen) {
+        match xs {
+          Nil -> continue(cur + 1, Nil),
+          Cons(p, rest) -> {
+            arraySet(arr, cur, p);
+            continue(cur + 1, rest)
+          },
+        }
+      } else ()
     }
   } else ()
 }
@@ -2305,27 +2250,14 @@ pub verified def foldSepBy(p: Parser s a, sep: Parser s sepT, init: () -> b, ste
   }
 
 verified def countVecLoop(s: s, p: Parser s a, out: Vec a, rem: Int): Result (Vec a) ParseFail =
-  if (rem <= 0) Ok(out)
-  else {
-    let remCell = cellNew(rem);
-    let errCell: Cell (Option ParseFail) = cellNew(None);
-    while (cellGet(remCell) > 0) {
-      let r = cellGet(remCell);
-      let ok = match p(s) {
-        Ok(v) -> {
-          vecPush(out, v);
-          true
-        },
-        Err(e) -> {
-          cellSet(errCell, Some(e));
-          false
-        },
-      };
-      if (ok) cellSet(remCell, r - 1) else cellSet(remCell, 0)
-    };
-    match cellGet(errCell) {
-      Some(e) -> Err(e),
-      None -> Ok(out),
+  for (r = rem) {
+    if (r <= 0) Ok(out)
+    else match p(s) {
+      Ok(v) -> {
+        vecPush(out, v);
+        continue(r - 1)
+      },
+      Err(e) -> Err(e),
     }
   }
 
@@ -2334,29 +2266,11 @@ pub verified def countVec(n: Int, p: Parser s a): Parser s (Vec a) =
   (s: s) -> countVecLoop(s, p, vecNew(), n)
 
 verified def countListLoop(s: s, p: Parser s a, acc: List a, rem: Int): Result (List a) ParseFail =
-  if (rem <= 0) Ok(revListIter(acc))
-  else {
-    let remCell = cellNew(rem);
-    let accCell = cellNew(acc);
-    let errCell: Cell (Option ParseFail) = cellNew(None);
-    while (cellGet(remCell) > 0) {
-      let r = cellGet(remCell);
-      let curAcc = cellGet(accCell);
-      let ok = match p(s) {
-        Ok(v) -> {
-          cellSet(accCell, Cons(v, curAcc));
-          true
-        },
-        Err(e) -> {
-          cellSet(errCell, Some(e));
-          false
-        },
-      };
-      if (ok) cellSet(remCell, r - 1) else cellSet(remCell, 0)
-    };
-    match cellGet(errCell) {
-      Some(e) -> Err(e),
-      None -> Ok(revListIter(cellGet(accCell))),
+  for (r = rem, curAcc = acc) {
+    if (r <= 0) Ok(revListIter(curAcc))
+    else match p(s) {
+      Ok(v) -> continue(r - 1, Cons(v, curAcc)),
+      Err(e) -> Err(e),
     }
   }
 
@@ -2420,23 +2334,20 @@ verified def foldRightChain(
 ): a =
   if (k < 0) acc
   else {
-    let idxCell = cellNew(k);
-    let accCell = cellNew(acc);
-    while (cellGet(idxCell) > 0)
-      invariant cellGet(idxCell) >= 0
-      decreases cellGet(idxCell)
+    let curAcc =
+      for (cur = k, curAcc = acc)
+      invariant cur >= 0
+      decreases cur
     {
-      let cur = cellGet(idxCell);
-      let curAcc = cellGet(accCell);
-      let lhs = vecGetOr(vals, cur, fallbackVal);
-      let combine = vecGetOr(ops, cur, noop);
-      let nextAcc = combine(lhs, curAcc);
-      cellSet(accCell, nextAcc);
-      cellSet(idxCell, cur - 1)
+      if (cur > 0) {
+        let lhs = vecGetOr(vals, cur, fallbackVal);
+        let combine = vecGetOr(ops, cur, noop);
+        continue(cur - 1, combine(lhs, curAcc))
+      } else curAcc
     };
     let lhs0 = vecGetOr(vals, 0, fallbackVal);
     let combine0 = vecGetOr(ops, 0, noop);
-    combine0(lhs0, cellGet(accCell))
+    combine0(lhs0, curAcc)
   }
 
 verified def chainr1Collect(
